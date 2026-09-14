@@ -271,7 +271,7 @@ export async function collectWebSearchPlan(
     method: "POST",
     headers: { Authorization: `Bearer ${options.key}`, "Content-Type": "application/json", "User-Agent": "JobPilotCatalog/1.0" },
     body: JSON.stringify(gemini ? {
-      contents: [{ role: "user", parts: [{ text: webSearchPrompt(plan) }] }],
+      contents: [{ role: "user", parts: [{ text: webSearchPrompt(plan).replace("at most 10 objects", "at most 3 objects").replace("description, applicationEmail", "description (80-160 characters), applicationEmail") }] }],
       tools: [{ googleSearch: {} }],
     } : {
       model: options.model,

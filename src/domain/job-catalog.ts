@@ -188,7 +188,7 @@ export function catalogWebSearchConfig(env: Record<string, string | undefined> =
       "平台工程",
     ], 40),
     maxQueries: positiveInt(env.JOBPILOT_CATALOG_WEB_SEARCH_MAX_QUERIES, 6, 1, 30),
-    requestTimeoutMs: positiveInt(env.JOBPILOT_CATALOG_WEB_SEARCH_TIMEOUT_MS, 90000, 10000, 120000),
+    requestTimeoutMs: positiveInt(env.JOBPILOT_CATALOG_WEB_SEARCH_TIMEOUT_MS, env.JOBPILOT_MODEL_API_FORMAT === "gemini" ? 300000 : 90000, 10000, 300000),
   };
 }
 
