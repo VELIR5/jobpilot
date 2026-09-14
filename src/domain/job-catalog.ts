@@ -175,6 +175,7 @@ export function catalogWebSearchConfig(env: Record<string, string | undefined> =
     baseUrl,
     model,
     key,
+    apiFormat: env.JOBPILOT_MODEL_API_FORMAT === "gemini" ? "gemini" as const : "openai" as const,
     cities: splitList(env.JOBPILOT_CATALOG_CITIES, ["东莞", "广州", "深圳"], 20),
     roles: splitList(env.JOBPILOT_CATALOG_ROLE_FAMILIES, [
       "人工智能",

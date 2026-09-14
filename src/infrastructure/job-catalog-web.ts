@@ -257,15 +257,23 @@ export async function collectWebSearchPlan(
     baseUrl: string;
     model: string;
     key: string;
+    apiFormat?: "openai" | "gemini";
     requestTimeoutMs: number;
     fetchImpl?: FetchLike;
   },
 ) {
   const fetchImpl = options.fetchImpl || fetch;
-  const response = await fetchImpl(`${options.baseUrl.replace(/\/$/, "")}/responses`, {
+  const gemini = options.apiFormat === "gemini";
+  const endpoint = gemini
+    ? `${options.baseUrl.replace(/\/(?:v1|v1beta)\/?$/, "")}/v1beta/models/${encodeURIComponent(options.model)}:generateContent`
+    : `${options.baseUrl.replace(/\/$/, "")}/responses`;
+  const response = await fetchImpl(endpoint, {
     method: "POST",
-    headers: { Authorization: `Bearer ${options.key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
+    headers: { Authorization: `Bearer ${options.key}`, "Content-Type": "application/json", "User-Agent": "JobPilotCatalog/1.0" },
+    body: JSON.stringify(gemini ? {
+      contents: [{ role: "user", parts: [{ text: webSearchPrompt(plan) }] }],
+      tools: [{ googleSearch: {} }],
+    } : {
       model: options.model,
       input: webSearchPrompt(plan),
       tools: [{ type: "web_search" }],
@@ -278,10 +286,37 @@ export async function collectWebSearchPlan(
   });
   if (!response.ok) throw new Error(`后台联网采集返回 HTTP ${response.status}`);
   const payload = await response.json();
-  const citedHosts = citedHostsFromResponse(payload);
-  const calls = Array.isArray(payload?.output) ? payload.output.filter((item: any) => item?.type === "web_search_call" && item?.status === "completed") : [];
-  if (!calls.length) throw new Error("后台联网采集未执行网页搜索");
-  const parsed = extractArray(outputTexts(payload).join("\n"));
+  let citedHosts: Set<string>;
+  let texts: string[];
+  if (gemini) {
+    const candidate = payload?.candidates?.[0];
+    const grounding = candidate?.groundingMetadata;
+    const queries = Array.isArray(grounding?.webSearchQueries) ? grounding.webSearchQueries.filter((q: unknown) => typeof q === "string" && q.trim()) : [];
+    const urls: string[] = Array.isArray(grounding?.groundingChunks)
+      ? grounding.groundingChunks.map((chunk: any) => chunk?.web?.uri).filter((url: unknown) => typeof url === "string").slice(0, 20) : [];
+    if (!queries.length || !urls.length) throw new Error("后台联网采集未执行网页搜索");
+    citedHosts = new Set<string>();
+    // Google citations may redirect to the source. Resolve only public URLs and
+    // keep the same page-level verification required by the Responses provider.
+    for (let index = 0; index < urls.length; index += 3) {
+      await Promise.all(urls.slice(index, index + 3).map(async (url) => {
+        if (hostOf(url) === "vertexaisearch.cloud.google.com") {
+          const page = await fetchPublicPage(url, fetchImpl, options.requestTimeoutMs);
+          if (page && hostOf(page.url) !== "vertexaisearch.cloud.google.com") addCitedUrl(citedHosts, page.url);
+        } else {
+          addCitedUrl(citedHosts, url);
+        }
+      }));
+    }
+    texts = Array.isArray(candidate?.content?.parts)
+      ? candidate.content.parts.filter((part: any) => !part?.thought && typeof part?.text === "string").map((part: any) => part.text) : [];
+  } else {
+    citedHosts = citedHostsFromResponse(payload);
+    const calls = Array.isArray(payload?.output) ? payload.output.filter((item: any) => item?.type === "web_search_call" && item?.status === "completed") : [];
+    if (!calls.length) throw new Error("后台联网采集未执行网页搜索");
+    texts = outputTexts(payload);
+  }
+  const parsed = extractArray(texts.join("\n"));
   const items: RawCatalogItem[] = [];
   for (const candidate of Array.isArray(parsed) ? parsed.slice(0, 20) : []) {
     const result = webJobSchema.safeParse(candidate);
