@@ -652,6 +652,7 @@ export async function refreshJobCatalog(options: {
             baseUrl: webConfig.baseUrl,
             model: webConfig.model,
             key: webConfig.key,
+            apiFormat: webConfig.apiFormat,
             requestTimeoutMs: webConfig.requestTimeoutMs,
             fetchImpl,
           });

@@ -175,6 +175,7 @@ export function catalogWebSearchConfig(env: Record<string, string | undefined> =
     baseUrl,
     model,
     key,
+    apiFormat: env.JOBPILOT_MODEL_API_FORMAT === "gemini" ? "gemini" as const : "openai" as const,
     cities: splitList(env.JOBPILOT_CATALOG_CITIES, ["东莞", "广州", "深圳"], 20),
     roles: splitList(env.JOBPILOT_CATALOG_ROLE_FAMILIES, [
       "人工智能",
@@ -187,7 +188,7 @@ export function catalogWebSearchConfig(env: Record<string, string | undefined> =
       "平台工程",
     ], 40),
     maxQueries: positiveInt(env.JOBPILOT_CATALOG_WEB_SEARCH_MAX_QUERIES, 6, 1, 30),
-    requestTimeoutMs: positiveInt(env.JOBPILOT_CATALOG_WEB_SEARCH_TIMEOUT_MS, 90000, 10000, 120000),
+    requestTimeoutMs: positiveInt(env.JOBPILOT_CATALOG_WEB_SEARCH_TIMEOUT_MS, env.JOBPILOT_MODEL_API_FORMAT === "gemini" ? 300000 : 90000, 10000, 300000),
   };
 }
 

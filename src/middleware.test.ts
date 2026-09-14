@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
 
@@ -6,12 +7,13 @@ function request(path: string, options: { bearer?: string; cookies?: Record<stri
   const headers = new Headers();
   if (options.bearer) headers.set("authorization", options.bearer);
   if (options.cookies) {
-    headers.set("cookie", Object.entries(options.cookies).map(([key, value]) => `${key}=${value}`).join("; "));
+    headers.set("cookie", Object.entries(options.cookies).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("; "));
   }
   return new NextRequest(`http://localhost${path}`, { headers });
 }
 
 describe("cross-client middleware", () => {
+  afterEach(() => vi.unstubAllEnvs());
   it("allows the release health check without browser cookies", () => {
     const response = proxy(request("/api/health"));
     expect(response.status).toBe(200);
@@ -34,7 +36,28 @@ describe("cross-client middleware", () => {
   });
 
   it("keeps the existing browser cookie path unchanged", () => {
-    const response = proxy(request("/api/state", { cookies: { jobpilot_gate: "gate", jobpilot_session: "user.sig" } }));
+    vi.stubEnv("JOBPILOT_SESSION_SECRET", "test-session-secret");
+    const gate = `ok.${createHmac("sha256", "test-session-secret").update("gate-ok").digest("hex")}`;
+    const response = proxy(request("/api/state", { cookies: { jobpilot_gate: gate, jobpilot_session: "user.sig" } }));
     expect(response.status).toBe(200);
+  });
+
+  it("rejects forged gate cookies before email-only sign-in", () => {
+    vi.stubEnv("JOBPILOT_SESSION_SECRET", "test-session-secret");
+    for (const gate of ["anything", `ok.${"0".repeat(64)}`, "非ASCII伪造标记"]) {
+      expect(proxy(request("/api/invite", { cookies: { jobpilot_gate: gate } })).status).toBe(401);
+    }
+  });
+
+  it("does not let a bearer header bypass the gate on sign-in endpoints", () => {
+    for (const path of ["/api/invite", "/api/invite/", "/api/oauth/google/start"]) {
+      expect(proxy(request(path, { bearer: "Bearer invented-token" })).status).toBe(401);
+    }
+  });
+
+  it("rejects a gate signed with a previous secret", () => {
+    vi.stubEnv("JOBPILOT_SESSION_SECRET", "new-secret");
+    const gate = `ok.${createHmac("sha256", "old-secret").update("gate-ok").digest("hex")}`;
+    expect(proxy(request("/api/invite", { cookies: { jobpilot_gate: gate } })).status).toBe(401);
   });
 });
