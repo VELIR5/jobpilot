@@ -6,12 +6,20 @@ import { MATCH_RESULT_STORAGE_LIMIT } from "@/domain/match-visibility";
 
 export async function POST() {
   const user = await requireUser();
-  const resume = one<any>("SELECT * FROM resumes WHERE userId=? AND confirmed=1 ORDER BY updatedAt DESC LIMIT 1", user.id);
-  const preference = one<any>("SELECT * FROM preferences WHERE userId=? AND confirmed=1 ORDER BY updatedAt DESC LIMIT 1", user.id);
+  const resume = one<any>("SELECT * FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);
+  const preference = one<any>("SELECT * FROM preferences WHERE userId=? AND confirmed=1 ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);
   if (!resume || !preference || !resume.currentVersionId) return Response.json({ error: "请先确认简历和求职需求" }, { status: 400 });
   const version = one<any>("SELECT * FROM resume_versions WHERE id=? AND resumeId=?", resume.currentVersionId, resume.id);
-  const candidate = JSON.parse(version.parsedJson);
-  const wantedCity = String(preference.city || candidate.city || "").trim();
+  if (!version?.parsedJson) return Response.json({ error: "简历版本不可用，请重新确认简历" }, { status: 409 });
+  let candidate;
+  try {
+    candidate = JSON.parse(version.parsedJson);
+    if (!candidate || typeof candidate !== "object" || (candidate.skills && !Array.isArray(candidate.skills)))
+      throw new Error("invalid resume");
+  } catch {
+    return Response.json({ error: "简历信息无法读取，请重新上传并确认" }, { status: 409 });
+  }
+  const wantedCity = String(preference.city || "").trim();
   const priorUrls = all<{ sourceUrl: string }>(
     `SELECT DISTINCT s.url sourceUrl
      FROM match_runs mr
@@ -50,7 +58,7 @@ export async function POST() {
     excludeFingerprints: [...priorFingerprints],
   });
   const scored = catalog.jobs
-    .map((job) => ({ job, match: matchJob(candidate, preference, job) }))
+    .map((job) => ({ job, match: matchJob({ ...candidate, city: wantedCity }, preference, job) }))
     .sort((a, b) => b.match.score - a.match.score || a.job.id.localeCompare(b.job.id))
     .slice(0, MATCH_RESULT_STORAGE_LIMIT);
   const runId = id();

@@ -1,9 +1,12 @@
 <view class="page">
   <view class="hero"><text class="eyebrow">JOBPILOT</text><text class="title">连接你的求职账户</text><text class="muted">小程序与网页登录共用同一份简历、匹配和投递记录。</text></view>
   <view class="card">
-    <text class="label">登录邮箱</text>
-    <input class="input" type="text" value="{{email}}" bindinput="onEmailInput" placeholder="name@example.com" />
-    <button class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="bindAccount">绑定并继续</button>
+    <block wx:if="{{bindingToken}}">
+      <text class="label">打开网页版「我的」，生成 5 分钟有效的微信绑定码</text>
+      <input class="input" value="{{code}}" bindinput="onCodeInput" placeholder="粘贴 16 位绑定码" />
+      <button class="primary" loading="{{busy}}" disabled="{{busy || !code}}" bindtap="bindAccount">绑定并继续</button>
+    </block>
+    <button wx:else loading="{{busy}}" disabled="{{busy}}" bindtap="exchangeCode">{{busy ? "正在登录" : "重新登录"}}</button>
     <text wx:if="{{error}}" class="error">{{error}}</text>
   </view>
 </view>

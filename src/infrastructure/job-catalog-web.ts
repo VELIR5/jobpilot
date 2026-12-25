@@ -101,23 +101,28 @@ function plainText(value: string) {
 async function fetchPublicPage(rawUrl: string, fetchImpl: FetchLike, timeoutMs: number) {
   let current = await publicUrl(rawUrl);
   if (!current) return null;
+  const signal = AbortSignal.timeout(Math.min(timeoutMs, 10000));
   for (let redirects = 0; redirects <= 3; redirects += 1) {
     try {
       const response = await fetchImpl(current.toString(), {
         method: "GET",
         redirect: "manual",
         cache: "no-store",
-        signal: AbortSignal.timeout(Math.min(timeoutMs, 10000)),
+        signal,
         headers: { "User-Agent": "Mozilla/5.0 (compatible; JobPilotCatalog/1.0)" },
       });
       if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel().catch(() => undefined);
         const location = response.headers.get("location");
         if (!location || redirects === 3) return null;
         current = await publicUrl(new URL(location, current).toString());
         if (!current) return null;
         continue;
       }
-      if (!response.ok) return { url: current.toString(), status: response.status, text: "" };
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        return { url: current.toString(), status: response.status, text: "" };
+      }
       return { url: current.toString(), status: response.status, text: plainText(await readText(response, 512 * 1024)) };
     } catch {
       return null;
@@ -257,15 +262,23 @@ export async function collectWebSearchPlan(
     baseUrl: string;
     model: string;
     key: string;
+    apiFormat?: "openai" | "gemini";
     requestTimeoutMs: number;
     fetchImpl?: FetchLike;
   },
 ) {
   const fetchImpl = options.fetchImpl || fetch;
-  const response = await fetchImpl(`${options.baseUrl.replace(/\/$/, "")}/responses`, {
+  const gemini = options.apiFormat === "gemini";
+  const endpoint = gemini
+    ? `${options.baseUrl.replace(/\/(?:v1|v1beta)\/?$/, "")}/v1beta/models/${encodeURIComponent(options.model)}:generateContent`
+    : `${options.baseUrl.replace(/\/$/, "")}/responses`;
+  const response = await fetchImpl(endpoint, {
     method: "POST",
-    headers: { Authorization: `Bearer ${options.key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
+    headers: { Authorization: `Bearer ${options.key}`, "Content-Type": "application/json", "User-Agent": "JobPilotCatalog/1.0" },
+    body: JSON.stringify(gemini ? {
+      contents: [{ role: "user", parts: [{ text: webSearchPrompt(plan).replace("at most 10 objects", "at most 3 objects").replace("description, applicationEmail", "description (80-160 characters), applicationEmail") }] }],
+      tools: [{ googleSearch: {} }],
+    } : {
       model: options.model,
       input: webSearchPrompt(plan),
       tools: [{ type: "web_search" }],
@@ -278,10 +291,38 @@ export async function collectWebSearchPlan(
   });
   if (!response.ok) throw new Error(`后台联网采集返回 HTTP ${response.status}`);
   const payload = await response.json();
-  const citedHosts = citedHostsFromResponse(payload);
-  const calls = Array.isArray(payload?.output) ? payload.output.filter((item: any) => item?.type === "web_search_call" && item?.status === "completed") : [];
-  if (!calls.length) throw new Error("后台联网采集未执行网页搜索");
-  const parsed = extractArray(outputTexts(payload).join("\n"));
+  let citedHosts: Set<string>;
+  let texts: string[];
+  if (gemini) {
+    const candidate = payload?.candidates?.[0];
+    const grounding = candidate?.groundingMetadata;
+    const queries = Array.isArray(grounding?.webSearchQueries) ? grounding.webSearchQueries.filter((q: unknown) => typeof q === "string" && q.trim()) : [];
+    const urls: string[] = Array.isArray(grounding?.groundingChunks)
+      ? grounding.groundingChunks.map((chunk: any) => chunk?.web?.uri).filter((url: unknown) => typeof url === "string").slice(0, 20) : [];
+    if (!queries.length || !urls.length) throw new Error("后台联网采集未执行网页搜索");
+    citedHosts = new Set<string>();
+    // Google citations may redirect to the source. Resolve only public URLs and
+    // keep the same page-level verification required by the Responses provider.
+    const uniqueUrls = [...new Set(urls)];
+    for (let index = 0; index < uniqueUrls.length; index += 3) {
+      await Promise.all(uniqueUrls.slice(index, index + 3).map(async (url) => {
+        if (hostOf(url) === "vertexaisearch.cloud.google.com") {
+          const page = await fetchPublicPage(url, fetchImpl, options.requestTimeoutMs);
+          if (page && hostOf(page.url) !== "vertexaisearch.cloud.google.com") addCitedUrl(citedHosts, page.url);
+        } else {
+          addCitedUrl(citedHosts, url);
+        }
+      }));
+    }
+    texts = Array.isArray(candidate?.content?.parts)
+      ? candidate.content.parts.filter((part: any) => !part?.thought && typeof part?.text === "string").map((part: any) => part.text) : [];
+  } else {
+    citedHosts = citedHostsFromResponse(payload);
+    const calls = Array.isArray(payload?.output) ? payload.output.filter((item: any) => item?.type === "web_search_call" && item?.status === "completed") : [];
+    if (!calls.length) throw new Error("后台联网采集未执行网页搜索");
+    texts = outputTexts(payload);
+  }
+  const parsed = extractArray(texts.join("\n"));
   const items: RawCatalogItem[] = [];
   for (const candidate of Array.isArray(parsed) ? parsed.slice(0, 20) : []) {
     const result = webJobSchema.safeParse(candidate);

@@ -36,11 +36,14 @@ export async function POST(req: Request) {
     return Response.json({ error: "请输入有效的收件邮箱" }, { status: 400 });
 
   const resume = one<any>(
-    "SELECT * FROM resumes WHERE userId=? AND confirmed=1 ORDER BY updatedAt DESC LIMIT 1",
+    "SELECT * FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1",
     user.id,
   );
   if (!resume?.currentVersionId)
     return Response.json({ error: "请先上传并确认简历" }, { status: 400 });
+
+  if (body.resumeVersionId !== resume.currentVersionId)
+    return Response.json({ error: "简历版本已变化，请刷新并重新确认" }, { status: 409 });
 
   const company = cleanText(body?.company, 160) || "未填写公司";
   const title = cleanText(body?.title, 160) || "指定邮箱投递";

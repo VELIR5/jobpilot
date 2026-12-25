@@ -13,9 +13,9 @@ describe("mini-program session adapter", () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
   });
-  it("requires a valid bearer session and matching existing email for binding", async () => {
+  it("rejects email-only binding without a one-time web code", async () => {
     const response = await PUT(new Request("http://localhost/api/miniapp/session", { method: "PUT", body: JSON.stringify({ bindingToken: "bind.openid.sig", email: "owner@example.com" }) }));
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(400);
     expect(db.run).not.toHaveBeenCalled();
   });
 });

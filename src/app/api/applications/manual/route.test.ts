@@ -62,7 +62,7 @@ describe("manual application tasks", () => {
       new Request("http://localhost/api/applications/manual", {
         method: "POST",
         body: JSON.stringify({
-          confirmed: true,
+          confirmed: true, resumeVersionId: "resume-version-1",
           to: "recruiting@example.test",
           company: "Test Company",
           title: "Engineer",
@@ -107,7 +107,7 @@ describe("manual application tasks", () => {
     const response = await POST(
       new Request("http://localhost/api/applications/manual", {
         method: "POST",
-        body: JSON.stringify({ confirmed: true, to: "recruiting@example.test" }),
+        body: JSON.stringify({ confirmed: true, resumeVersionId: "resume-version-1", to: "recruiting@example.test" }),
       }),
     );
     const body = await response.json();

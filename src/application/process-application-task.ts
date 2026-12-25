@@ -1,3 +1,4 @@
+import { catalogSettings, freshnessCutoff } from "@/domain/job-catalog";
 import { createHash } from "node:crypto";
 import { buildApplicationEmail } from "@/domain/application-email";
 import { getEmailSender, makeAdapter } from "@/infrastructure/email-auth";
@@ -99,7 +100,7 @@ export async function processApplicationTask(user: User, taskId: string): Promis
     const task = one<any>("SELECT * FROM application_tasks WHERE id=? AND userId=?", taskId, user.id);
     const job = task
       ? one<any>(
-          "SELECT j.title,j.company,j.applicationType,j.applicationEmail,j.sourceEvidenceJson,s.verified sourceVerified FROM jobs j JOIN sources s ON s.id=j.sourceId WHERE j.id=?",
+          "SELECT j.title,j.company,j.applicationType,j.applicationEmail,j.sourceEvidenceJson,s.verified sourceVerified,s.sourceType,j.expiresAt,j.lastSeenAt,j.catalogState,EXISTS(SELECT 1 FROM catalog_sources cs WHERE cs.id=j.catalogSourceKey AND cs.enabled=1) sourceEnabled FROM jobs j JOIN sources s ON s.id=j.sourceId WHERE j.id=?",
           task.jobId,
         )
       : null;
@@ -115,6 +116,15 @@ export async function processApplicationTask(user: User, taskId: string): Promis
       return finishTask(user.id, taskId, "FAILED", "任务关联的岗位或简历版本已不可用", "TASK_DATA_MISSING");
     const manualRecipient = String(task.manualRecipientEmail || "").trim().toLowerCase();
     const userConfirmedRecipient = isEmail(manualRecipient);
+    if (!userConfirmedRecipient && job.sourceType === "catalog_feed") {
+      const at = new Date();
+      if (!job.sourceEnabled || job.catalogState !== "active" || !job.lastSeenAt ||
+          job.lastSeenAt < freshnessCutoff(at, catalogSettings().staleAfterHours) ||
+          (job.expiresAt && job.expiresAt <= at.toISOString()))
+        return finishTask(user.id, taskId, "FAILED", "岗位已过期或来源已停用，已停止发送", "JOB_UNAVAILABLE");
+      if (!task.recipientEmail || task.recipientEmail !== job.applicationEmail)
+        return finishTask(user.id, taskId, "FAILED", "收件邮箱已变化或缺少确认记录，请重新核对", "RECIPIENT_CHANGED");
+    }
     if (!userConfirmedRecipient && !job.sourceVerified)
       return finishTask(user.id, taskId, "FAILED", "职位来源尚未核验，已停止自动投递", "SOURCE_NOT_VERIFIED");
 

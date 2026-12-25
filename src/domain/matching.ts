@@ -10,7 +10,8 @@ export function normalizeCity(value?: string | null) {
 }
 export function sameCity(a?: string | null, b?: string | null) {
   const x = normalizeCity(a), y = normalizeCity(b);
-  if (!x || !y) return true; // no required city, or job city unknown -> do not reject here
+  if (!y) return true;
+  if (!x) return false;
   return x === y || x.includes(y) || y.includes(x);
 }
 
@@ -25,18 +26,25 @@ const capabilityGroups = [
   ["后端", "backend", "平台", "工程化", "部署"],
 ];
 
+const termPatterns = new Map(capabilityGroups.flat().map((term) => [
+  term, /^[a-z ]+$/.test(term) ? new RegExp('(?:^|[^a-z0-9])' + term + '(?![a-z0-9])') : null,
+]));
+function containsTerm(text: string, term: string) {
+  return termPatterns.get(term)?.test(text) ?? text.includes(term);
+}
+
 export function matchJob(candidate: Candidate, preference: Preference, job: MatchableJob) {
   const mismatch: string[] = [], reasons: string[] = [], unknown: string[] = [], risks: string[] = [];
   const wantedCity = preference.city || candidate.city;
   if (wantedCity && !sameCity(job.city, wantedCity)) mismatch.push(`城市不符：需要 ${wantedCity}，职位在 ${job.city}`);
-  else reasons.push(`城市匹配：${job.city}`);
+  else if (wantedCity) reasons.push(`城市匹配：${job.city}`);
   if (job.graduationYear && candidate.graduationYear && job.graduationYear !== candidate.graduationYear) mismatch.push(`毕业年份要求 ${job.graduationYear}`);
   if (!job.graduationYear) unknown.push("职位未说明毕业年份");
   if (preference.workMode && job.workMode && preference.workMode !== job.workMode) mismatch.push(`工作方式不符：${job.workMode}`);
 
   const terms = [...(candidate.skills || []), preference.rawText, preference.jobType || "", preference.industry || ""].join(" ").toLowerCase();
   const haystack = `${job.title} ${job.description} ${job.industry || ""}`.toLowerCase();
-  const matched = capabilityGroups.filter((group) => group.some((term) => terms.includes(term)) && group.some((term) => haystack.includes(term))).map((group) => group.find((term) => haystack.includes(term))!);
+  const matched = capabilityGroups.filter((group) => group.some((term) => containsTerm(terms, term)) && group.some((term) => containsTerm(haystack, term))).map((group) => group.find((term) => containsTerm(haystack, term))!);
   reasons.push(...matched.slice(0, 3).map((term) => `能力或方向接近：${term}`));
   if (!matched.length) unknown.push("未发现明确的能力交集，可查看岗位详情后决定");
 

@@ -30,7 +30,7 @@ import {
   webSearchIsConfigured,
   webSearchPlansWithSources,
 } from "@/infrastructure/job-catalog-web";
-import { MATCH_RESULT_STORAGE_LIMIT, MATCH_RESULT_TARGET } from "@/domain/match-visibility";
+import { MATCH_RESULT_TARGET } from "@/domain/match-visibility";
 
 const LOCK_NAME = "job-catalog-refresh";
 const LOCK_LEASE_MS = 20 * 60 * 1000;
@@ -652,6 +652,7 @@ export async function refreshJobCatalog(options: {
             baseUrl: webConfig.baseUrl,
             model: webConfig.model,
             key: webConfig.key,
+            apiFormat: webConfig.apiFormat,
             requestTimeoutMs: webConfig.requestTimeoutMs,
             fetchImpl,
           });
@@ -808,7 +809,7 @@ export function searchCatalogJobs(query: CatalogSearchQuery) {
     : "岗位库中暂时没有符合当前条件的最新岗位，请稍后再试。";
   else if (jobs.length < MATCH_RESULT_TARGET) warning = `岗位库当前只有 ${jobs.length} 个符合条件的最新岗位，未使用过期或虚构岗位补足。`;
   return {
-    jobs: jobs.slice(0, MATCH_RESULT_STORAGE_LIMIT),
+    jobs, // Rank the entire bounded catalog before applying the snapshot limit.
     mode: "catalog" as const,
     fetchedAt: at.toISOString(),
     warning,

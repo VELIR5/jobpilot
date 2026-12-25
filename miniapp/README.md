@@ -37,4 +37,4 @@ Developer Tools and a real device. Run `npm run check:miniapp` before importing.
 
 ## 当前阶段
 
-已提供微信 `wx.login()` 会话交换和邮箱绑定起始页；业务资源继续调用统一服务器 API。现有网页仍使用原有邮箱登录和 Cookie 会话，不会被小程序代码影响。
+首次登录时，在网页「我的」生成一次性绑定码，5 分钟内粘贴到小程序。简历上传后可在网页首页确认解析结果。小程序列出全部已选职位并创建任务，邮件发送和手动申请请在网页版投递记录中继续。

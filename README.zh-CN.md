@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![版本](https://img.shields.io/github/package-json/v/VELIR5/jobpilot)](https://github.com/VELIR5/jobpilot)
 
-[English](README.md) · [在线演示](https://job.vcrelay.com:8443) · [Issues](https://github.com/VELIR5/jobpilot/issues)
+[English](README.md) · [在线演示](https://job.vcrelay.com) · [Issues](https://github.com/VELIR5/jobpilot/issues)
 
 JobPilot 是一个结合简历信息的岗位匹配与投递辅助工具，帮助求职者完成
 简历解析、求职偏好设置、真实岗位搜索、匹配证据查看，以及在用户明确
@@ -20,9 +20,13 @@ JobPilot 是一个结合简历信息的岗位匹配与投递辅助工具，帮�
 
 打开公网网页端：
 
-**[https://job.vcrelay.com:8443](https://job.vcrelay.com:8443)**
+**[https://job.vcrelay.com](https://job.vcrelay.com)**
 
 使用邮箱登录，上传简历，填写求职偏好，然后查看匹配岗位，再决定是否投递。
+
+首次绑定微信小程序时，在网页端「我的」中生成一次性绑定码，5 分钟内粘贴到小程序。网页的共享访问密码和邮箱输入适用于受信任的小范围使用，不能验证邮箱所有权。
+
+匹配时先对符合城市和时效要求的岗位评分，再保存前 30 条。确认投递时请核对简历、岗位和收件渠道。小程序只创建任务，发送邮件或手动申请请进入网页版投递记录。更新服务端后请同步更新小程序，已打开的旧网页需要刷新。
 
 ## 功能范围
 

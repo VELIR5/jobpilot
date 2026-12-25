@@ -90,7 +90,11 @@ CREATE TABLE IF NOT EXISTS catalog_locks(
   updatedAt TEXT NOT NULL
 );`);
 db.exec("UPDATE jobs SET catalogState='legacy' WHERE catalogState IS NULL");
-db.exec(`CREATE INDEX IF NOT EXISTS idx_match_runs_user_created ON match_runs(userId,createdAt DESC);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_resumes_user_updated ON resumes(userId,updatedAt DESC);
+CREATE INDEX IF NOT EXISTS idx_versions_resume_created ON resume_versions(resumeId,createdAt DESC);
+CREATE INDEX IF NOT EXISTS idx_preferences_user_updated ON preferences(userId,updatedAt DESC);
+CREATE INDEX IF NOT EXISTS idx_history_task_created ON application_history(taskId,createdAt);
+CREATE INDEX IF NOT EXISTS idx_match_runs_user_created ON match_runs(userId,createdAt DESC);
 CREATE INDEX IF NOT EXISTS idx_match_results_run_score ON match_results(runId,score DESC);
 CREATE INDEX IF NOT EXISTS idx_application_tasks_user_updated ON application_tasks(userId,updatedAt DESC);
 CREATE INDEX IF NOT EXISTS idx_application_tasks_user_key ON application_tasks(userId,idempotencyKey);

@@ -16,8 +16,9 @@ function accessValid(value: string) {
 }
 
 export async function POST(request: Request) {
-  const parsed = schema.safeParse(await request.json());
+  const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "请输入访问密码" }, { status: 400 });
+  if (!secret()) return Response.json({ error: "登录服务尚未配置" }, { status: 503 });
   if (!accessValid(parsed.data.password)) return Response.json({ error: "访问密码不正确" }, { status: 401 });
   (await cookies()).set(GATE_COOKIE, gateToken(), {
     httpOnly: true,

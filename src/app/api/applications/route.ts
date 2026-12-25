@@ -1,3 +1,4 @@
+import { confirmationId } from "@/application/confirmation";
 import { submissionEligibility } from "@/domain/application";
 import { MATCH_SELECTION_LIMIT } from "@/domain/match-visibility";
 import { requireUser } from "@/infrastructure/auth";
@@ -8,25 +9,35 @@ function addHistory(taskId: string, status: string, reason: string) {
   run("INSERT INTO application_history VALUES(?,?,?,?,?)", id(), taskId, status, reason, now());
 }
 
-export async function POST() {
+export async function POST(request: Request) {
   const user = await requireUser();
+  const body = await request.json().catch(() => null);
+  if (!Array.isArray(body?.confirmations) || !body.confirmations.length ||
+      body.confirmations.length > MATCH_SELECTION_LIMIT || typeof body.resumeVersionId !== "string")
+    return Response.json({ error: "请刷新页面并重新核对投递清单" }, { status: 400 });
+  return transaction(() => createTasks(user, body));
+}
+
+function createTasks(user: { id: string }, body: { confirmations: string[]; resumeVersionId: string }) {
   const catalogCutoff = freshnessCutoff(new Date(), catalogSettings().staleAfterHours);
   const catalogNow = new Date().toISOString();
   const latest = one<any>(
-    "SELECT id,consumedAt FROM match_runs WHERE userId=? ORDER BY createdAt DESC LIMIT 1",
+    "SELECT id,consumedAt,resumeVersionId FROM match_runs WHERE userId=? ORDER BY createdAt DESC, rowid DESC LIMIT 1",
     user.id,
   );
   const resume = one<any>(
-    "SELECT currentVersionId FROM resumes WHERE userId=? AND confirmed=1 ORDER BY updatedAt DESC LIMIT 1",
+    "SELECT currentVersionId FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1",
     user.id,
   );
   if (!latest || !resume?.currentVersionId)
     return Response.json({ error: "没有可确认的已选职位" }, { status: 400 });
+  if (body.resumeVersionId !== resume.currentVersionId || latest.resumeVersionId !== resume.currentVersionId)
+    return Response.json({ error: "简历已更新，请重新匹配后再投递" }, { status: 409 });
   if (latest.consumedAt)
     return Response.json({ error: "本轮岗位已经完成确认，请刷新搜索下一批岗位" }, { status: 409 });
 
   const results = all<any>(
-    `SELECT r.jobId,j.applicationType,j.applicationEmail,s.verified
+    `SELECT r.id,r.jobId,j.title,j.company,j.applicationType,j.applicationEmail,j.applicationUrl,j.sourceEvidenceJson,s.verified sourceVerified
      FROM match_results r
      JOIN jobs j ON j.id=r.jobId
      JOIN sources s ON s.id=j.sourceId
@@ -50,57 +61,61 @@ export async function POST() {
   if (!results.length)
     return Response.json({ error: "没有可确认的已选职位" }, { status: 400 });
 
-  const tasks = transaction(() => {
-    const created = results.map((item) => {
-      const gate =
-        item.applicationType === "verified_email" && !item.applicationEmail
-          ? { allowed: false, status: "NEEDS_USER", reason: "该岗位没有可直接投递的公开招聘邮箱" }
-          : submissionEligibility({
-              sourceVerified: !!item.verified,
-              resumeConfirmed: true,
-              applicationType: item.applicationType,
-            });
-      const key = `${user.id}:${item.jobId}:${resume.currentVersionId}:${item.applicationType}`;
-      let task = one<any>(
-        "SELECT id,status FROM application_tasks WHERE idempotencyKey=? AND userId=?",
-        key,
-        user.id,
-      );
-      if (!task) {
-        const taskId = id();
-        const time = now();
-        run(
-          "INSERT INTO application_tasks(id,jobId,resumeVersionId,idempotencyKey,status,adapter,errorCode,errorSummary,attempts,createdAt,updatedAt,userId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-          taskId,
-          item.jobId,
-          resume.currentVersionId,
-          key,
-          gate.status,
-          item.applicationType === "mock"
-            ? "mock"
-            : item.applicationType === "verified_email" && gate.status === "WAITING"
-              ? "email"
-              : "manual",
-          null,
-          null,
-          0,
-          time,
-          time,
-          user.id,
-        );
-        addHistory(taskId, gate.status, gate.reason);
-        task = { id: taskId, status: gate.status };
-      }
-      return task;
-    });
-    run(
-      "UPDATE match_runs SET consumedAt=? WHERE id=? AND userId=? AND consumedAt IS NULL",
-      now(),
-      latest.id,
+  const confirmed = new Set(body.confirmations);
+  if (confirmed.size !== body.confirmations.length || confirmed.size !== results.length ||
+      results.some((item) => !confirmed.has(confirmationId(item))))
+    return Response.json({ error: "岗位或收件渠道已变化，请重新核对清单" }, { status: 409 });
+
+  const tasks = results.map((item) => {
+    const gate =
+      item.applicationType === "verified_email" && !item.applicationEmail
+        ? { allowed: false, status: "NEEDS_USER", reason: "该岗位没有可直接投递的公开招聘邮箱" }
+        : submissionEligibility({
+            sourceVerified: !!item.sourceVerified,
+            resumeConfirmed: true,
+            applicationType: item.applicationType,
+          });
+    const key = `${user.id}:${item.jobId}:${resume.currentVersionId}:${item.applicationType}`;
+    let task = one<any>(
+      "SELECT id,status FROM application_tasks WHERE idempotencyKey=? AND userId=?",
+      key,
       user.id,
     );
-    return created;
+    if (!task) {
+      const taskId = id();
+      const time = now();
+      run(
+        "INSERT INTO application_tasks(id,jobId,resumeVersionId,idempotencyKey,status,adapter,errorCode,errorSummary,attempts,createdAt,updatedAt,userId,recipientEmail,sourceEvidenceJson) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        taskId,
+        item.jobId,
+        resume.currentVersionId,
+        key,
+        gate.status,
+        item.applicationType === "mock"
+          ? "mock"
+          : item.applicationType === "verified_email" && gate.status === "WAITING"
+            ? "email"
+            : "manual",
+        null,
+        null,
+        0,
+        time,
+        time,
+        user.id,
+        gate.status === "WAITING" ? item.applicationEmail : null,
+        item.sourceEvidenceJson ?? null,
+      );
+      addHistory(taskId, gate.status, gate.reason);
+      task = { id: taskId, status: gate.status };
+    }
+    return task;
   });
+  run(
+    "UPDATE match_runs SET consumedAt=? WHERE id=? AND userId=? AND consumedAt IS NULL",
+    now(),
+    latest.id,
+    user.id,
+  );
 
   return Response.json({
     ok: true,
@@ -148,15 +163,18 @@ export async function PATCH(req: Request) {
     if (!version || (!hasConfirmedManualRecipient && !hasVerifiedPublicRecipient))
       return Response.json({ error: "无法重试：原投递简历或收件渠道已不可用" }, { status: 400 });
 
-    transaction(() => {
-      run(
+    const changed = transaction(() => {
+      const result = run(
         "UPDATE application_tasks SET status='WAITING',errorCode=NULL,errorSummary=NULL,updatedAt=? WHERE id=? AND userId=? AND status IN ('FAILED','NEEDS_USER')",
         now(),
         taskId,
         user.id,
       );
+      if (!result.changes) return false;
       addHistory(taskId, "WAITING", "用户请求重试，任务已重新排队");
+      return true;
     });
+    if (!changed) return Response.json({ error: "任务状态已变化，请刷新" }, { status: 409 });
     return Response.json({ ok: true, status: "WAITING" });
   }
 
@@ -164,8 +182,8 @@ export async function PATCH(req: Request) {
   if (!allowedStatuses.includes(task.status))
     return Response.json({ error: "当前任务状态不能执行此操作" }, { status: 409 });
   const nextStatus = action === "cancel" ? "CANCELLED" : "NEEDS_USER";
-  transaction(() => {
-    run(
+  const changed = transaction(() => {
+    const result = run(
       "UPDATE application_tasks SET status=?,updatedAt=? WHERE id=? AND userId=? AND status=?",
       nextStatus,
       now(),
@@ -173,7 +191,10 @@ export async function PATCH(req: Request) {
       user.id,
       task.status,
     );
+    if (!result.changes) return false;
     addHistory(taskId, nextStatus, action === "cancel" ? "用户取消任务" : "用户改为手动处理");
+    return true;
   });
+  if (!changed) return Response.json({ error: "任务状态已变化，请刷新" }, { status: 409 });
   return Response.json({ ok: true, status: nextStatus });
 }
