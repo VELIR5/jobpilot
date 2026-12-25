@@ -21,12 +21,23 @@ vi.mock("@/infrastructure/db", () => ({
 }));
 
 import { POST } from "./route";
+import { confirmationId } from "@/application/confirmation";
+
+const job = {
+  id: "result-1", jobId: "job-1", title: "Engineer", company: "Company",
+  applicationType: "official_apply", applicationEmail: null, sourceVerified: 1, applicationUrl: "https://example.test",
+};
+function confirmation() {
+  return new Request("http://localhost/api/applications", {
+    method: "POST", body: JSON.stringify({ resumeVersionId: "version-1", confirmations: [confirmationId(job)] }),
+  });
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.requireUser.mockResolvedValue({ id: "user-1", email: "user@example.test", role: "user" });
   mocks.one.mockImplementation((sql: string) => {
-    if (sql.includes("SELECT id,consumedAt FROM match_runs")) return { id: "run-1", consumedAt: null };
+    if (sql.includes("SELECT id,consumedAt,resumeVersionId FROM match_runs")) return { id: "run-1", resumeVersionId: "version-1", consumedAt: null };
     if (sql.includes("SELECT currentVersionId FROM resumes")) return { currentVersionId: "version-1" };
     return undefined;
   });
@@ -39,7 +50,7 @@ beforeEach(() => {
 
 describe("application task creation scope", () => {
   it("only queries selected jobs inside the bounded results rendered to the user", async () => {
-    const response = await POST();
+    const response = await POST(confirmation());
 
     expect(response.status).toBe(400);
     expect(mocks.all).toHaveBeenCalledWith(
@@ -53,16 +64,9 @@ describe("application task creation scope", () => {
   });
 
   it("archives the current match run in the same transaction that creates tasks", async () => {
-    mocks.all.mockReturnValue([
-      {
-        jobId: "job-1",
-        applicationType: "official_apply",
-        applicationEmail: null,
-        verified: 1,
-      },
-    ]);
+    mocks.all.mockReturnValue([job]);
 
-    const response = await POST();
+    const response = await POST(confirmation());
 
     expect(response.status).toBe(200);
     expect(mocks.run).toHaveBeenCalledWith(
@@ -75,14 +79,14 @@ describe("application task creation scope", () => {
 
   it("rejects repeated confirmation of an archived match run", async () => {
     mocks.one.mockImplementation((sql: string) => {
-      if (sql.includes("SELECT id,consumedAt FROM match_runs"))
-        return { id: "run-1", consumedAt: "2026-08-16T12:00:00.000Z" };
+      if (sql.includes("SELECT id,consumedAt,resumeVersionId FROM match_runs"))
+        return { id: "run-1", resumeVersionId: "version-1", consumedAt: "2026-08-16T12:00:00.000Z" };
       if (sql.includes("SELECT currentVersionId FROM resumes"))
         return { currentVersionId: "version-1" };
       return undefined;
     });
 
-    const response = await POST();
+    const response = await POST(confirmation());
 
     expect(response.status).toBe(409);
     expect(mocks.all).not.toHaveBeenCalled();

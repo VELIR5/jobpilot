@@ -1,3 +1,4 @@
+import { confirmationId } from "@/application/confirmation";
 import { all, one } from "@/infrastructure/db";
 import { requireUser } from "@/infrastructure/auth";
 import { getEmailSender } from "@/infrastructure/email-auth";
@@ -33,22 +34,22 @@ export async function GET(request: Request) {
     const catalogCutoff = freshnessCutoff(new Date(), catalogSettings().staleAfterHours);
     const catalogNow = new Date().toISOString();
     const resume = one<any>(
-      "SELECT * FROM resumes WHERE userId=? ORDER BY updatedAt DESC LIMIT 1",
+      "SELECT id,fileName,fileType,confirmed,currentVersionId,createdAt,updatedAt FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1",
       user.id,
     );
     if (resume) {
       resume.confirmed = !!resume.confirmed;
       resume.versions = all(
-        "SELECT * FROM resume_versions WHERE resumeId=? ORDER BY createdAt DESC LIMIT 1",
+        "SELECT * FROM resume_versions WHERE resumeId=? ORDER BY createdAt DESC, rowid DESC LIMIT 1",
         resume.id,
       );
     }
     const preference = one(
-      "SELECT * FROM preferences WHERE userId=? ORDER BY updatedAt DESC LIMIT 1",
+      "SELECT * FROM preferences WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1",
       user.id,
     );
     const run = one<any>(
-      "SELECT * FROM match_runs WHERE userId=? ORDER BY createdAt DESC LIMIT 1",
+      "SELECT * FROM match_runs WHERE userId=? ORDER BY createdAt DESC, rowid DESC LIMIT 1",
       user.id,
     );
     if (run) {
@@ -62,6 +63,7 @@ export async function GET(request: Request) {
             matchLimit,
           ).map((r) => ({
             ...r,
+            confirmationId: confirmationId(r),
             eligible: !!r.eligible,
             selected: !!r.selected,
             job: {
@@ -90,6 +92,15 @@ export async function GET(request: Request) {
             },
           }));
     }
+    const histories = new Map<string, unknown[]>();
+    for (const entry of all<{ taskId: string }>(
+      "SELECT h.* FROM application_history h JOIN application_tasks t ON t.id=h.taskId WHERE t.userId=? ORDER BY h.createdAt,h.rowid",
+      user.id,
+    )) {
+      const entries = histories.get(entry.taskId) ?? [];
+      entries.push(entry);
+      histories.set(entry.taskId, entries);
+    }
     const tasks = all<any>(
       `SELECT t.*,j.title jobTitle,j.company,j.applicationUrl,j.applicationType,j.sourceEvidenceJson,j.sourceVerifiedAt,s.verified sourceVerified
        FROM application_tasks t
@@ -102,10 +113,7 @@ export async function GET(request: Request) {
       sourceVerified: !!t.sourceVerified,
       sourceEvidence: parseStoredJson(t.sourceEvidenceJson),
       sourceVerifiedAt: t.sourceVerifiedAt || null,
-      history: all(
-        "SELECT * FROM application_history WHERE taskId=? ORDER BY createdAt",
-        t.id,
-      ),
+      history: histories.get(t.id) ?? [],
     }));
     const authProvider = one<{ value: string }>(
       "SELECT value FROM user_settings WHERE userId=? AND key='authProvider'",
@@ -125,8 +133,10 @@ export async function GET(request: Request) {
         error: sender.config ? null : sender.error || "发信服务暂不可用",
       },
       catalog: getCatalogStatus(),
-    });
-  } catch {
-    return Response.json({ error: "请先登录" }, { status: 401 });
+    }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+    if (error instanceof Error && error.message === "UNAUTHENTICATED")
+      return Response.json({ error: "请先登录" }, { status: 401 });
+    return Response.json({ error: "暂时无法读取数据，请稍后重试" }, { status: 503 });
   }
 }

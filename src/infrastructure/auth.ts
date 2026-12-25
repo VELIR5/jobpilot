@@ -17,15 +17,38 @@ export async function setSession(userId:string){(await cookies()).set(COOKIE,`${
 // Session cookie descriptor for callers that must set it explicitly on a redirect Response (e.g. OAuth callback).
 export function sessionCookie(userId:string){return {name:COOKIE,value:`${userId}.${sign(userId)}`,options:{httpOnly:true,sameSite:"lax" as const,secure:process.env.NODE_ENV==="production",maxAge:604800,path:"/"}}}
 export async function clearSession(){(await cookies()).delete(COOKIE)}
-export async function currentUser(){const cookieValue=(await cookies()).get(COOKIE)?.value;const bearer=(await headers()).get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];const value=cookieValue||bearer;if(!value||!secret())return null;const [userId,signature]=value.split(".");if(!userId||!signature)return null;const expected=sign(userId);if(signature.length!==expected.length||!timingSafeEqual(Buffer.from(signature),Buffer.from(expected)))return null;return one<any>("SELECT id,email,role FROM users WHERE id=?",userId)||null}
+export async function currentUser() {
+  const bearer = (await headers()).get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  const value = bearer || (await cookies()).get(COOKIE)?.value;
+  return value ? verifyBearerSession(value) : null;
+}
 export async function requireUser(){const user=await currentUser();if(!user)throw new Error("UNAUTHENTICATED");return user}
 
 // Bearer session for non-browser clients (for example a future mini-program). Web Cookie
 // sessions remain unchanged; this token carries only an opaque user id and an HMAC signature.
 export function createBearerSession(userId:string){return `${userId}.${sign(userId)}`}
-export function verifyBearerSession(value:string){const [userId,signature]=value.split(".");if(!userId||!signature||!secret())return null;const expected=sign(userId);if(signature.length!==expected.length||!timingSafeEqual(Buffer.from(signature),Buffer.from(expected)))return null;return one<any>("SELECT id,email,role FROM users WHERE id=?",userId)||null}
-export function createMiniappBindingToken(openid:string){return `bind.${openid}.${createHmac("sha256",secret()).update(`bind:${openid}`).digest("hex")}`}
-export function verifyMiniappBindingToken(value:string){const parts=value.split(".");if(parts.length!==3||parts[0]!=="bind"||!secret())return null;const expected=createHmac("sha256",secret()).update(`bind:${parts[1]}`).digest("hex");if(parts[2].length!==expected.length||!timingSafeEqual(Buffer.from(parts[2]),Buffer.from(expected)))return null;return parts[1]}
+export function verifyBearerSession(value: string) {
+  const parts = value.split(".");
+  const [userId, signature] = parts;
+  if (parts.length !== 2 || !userId || !secret() || !/^[a-f0-9]{64}$/.test(signature)) return null;
+  if (!timingSafeEqual(Buffer.from(signature), Buffer.from(sign(userId)))) return null;
+  return one<any>("SELECT id,email,role FROM users WHERE id=?", userId) || null;
+}
+
+export function createMiniappBindingToken(openid: string) {
+  const payload = "bind." + openid + "." + (Date.now() + 600_000);
+  return payload + "." + sign(payload);
+}
+
+export function verifyMiniappBindingToken(value: string) {
+  const parts = value.split(".");
+  const [kind, openid, expires, signature] = parts;
+  if (!secret() || parts.length !== 4 || kind !== "bind" || !openid ||
+      !/^\d{13}$/.test(expires) || Number(expires) <= Date.now() ||
+      !/^[a-f0-9]{64}$/.test(signature)) return null;
+  const expected = sign(parts.slice(0, 3).join("."));
+  return timingSafeEqual(Buffer.from(signature), Buffer.from(expected)) ? openid : null;
+}
 
 function encryptionKey(){return createHash("sha256").update(secret()).digest()}
 export function encryptUserSecret(userId:string,key:string,value:string){const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",encryptionKey(),iv);cipher.setAAD(Buffer.from(`${userId}:${key}`));const ciphertext=Buffer.concat([cipher.update(value,"utf8"),cipher.final()]),tag=cipher.getAuthTag();run("INSERT INTO user_secrets VALUES(?,?,?,?,?,?) ON CONFLICT(userId,key) DO UPDATE SET ciphertext=excluded.ciphertext,iv=excluded.iv,tag=excluded.tag,updatedAt=excluded.updatedAt",userId,key,ciphertext.toString("base64"),iv.toString("base64"),tag.toString("base64"),now())}

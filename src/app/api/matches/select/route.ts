@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "可见岗位范围无效，请刷新页面后重试" }, { status: 400 });
 
   const anchor = one<{ runId: string }>(
-    "SELECT r.runId FROM match_results r JOIN match_runs m ON m.id=r.runId WHERE r.id=? AND m.userId=?",
+    "SELECT r.runId FROM match_results r JOIN match_runs m ON m.id=r.runId WHERE r.id=? AND m.userId=? AND m.consumedAt IS NULL AND m.id=(SELECT id FROM match_runs WHERE userId=m.userId ORDER BY createdAt DESC, rowid DESC LIMIT 1)",
     resultId,
     user.id,
   );

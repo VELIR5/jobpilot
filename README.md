@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Version](https://img.shields.io/github/package-json/v/VELIR5/jobpilot)](https://github.com/VELIR5/jobpilot)
 
-[简体中文](README.zh-CN.md) · [Live demo](https://job.vcrelay.com:8443) · [Issues](https://github.com/VELIR5/jobpilot/issues)
+[简体中文](README.zh-CN.md) · [Live demo](https://job.vcrelay.com) · [Issues](https://github.com/VELIR5/jobpilot/issues)
 
 JobPilot is a resume-aware job matching and application assistant. It helps a
 candidate parse a resume, describe job preferences, search for real vacancies,
@@ -23,10 +23,15 @@ contracts.
 
 Open the public web application:
 
-**[https://job.vcrelay.com:8443](https://job.vcrelay.com:8443)**
+**[https://job.vcrelay.com](https://job.vcrelay.com)**
 
 Sign in with your email, upload a resume, set your job preferences, and review
 matched vacancies before deciding whether to apply.
+
+The shared gate and direct email entry are intended for trusted users. They do not verify mailbox ownership.
+For first-time WeChat linking, generate a single-use code under 我的 in the web app and enter it within five minutes.
+Update the mini-program alongside the API. Refresh older browser tabs before confirming applications.
+The mini-program queues reviewed tasks. Continue sending or applying manually in the web application.
 
 ## What it does
 

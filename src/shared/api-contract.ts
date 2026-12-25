@@ -54,6 +54,7 @@ export type MatchJobSummary = {
 };
 
 export type MatchResultSummary = {
+  confirmationId: string;
   id: string;
   score: number;
   eligible: boolean;

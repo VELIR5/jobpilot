@@ -26,14 +26,14 @@ export function proxy(request:NextRequest){
   // Layer 1 — site access gate.
   if(!validGate(request)){
     if(isApi)return Response.json({error:"需要访问密码"},{status:401});
-    const url=request.nextUrl.clone();url.pathname="/gate";url.searchParams.set("next",pathname);return NextResponse.redirect(url);
+    const url=request.nextUrl.clone();url.pathname="/gate";url.search="";url.searchParams.set("next",pathname+request.nextUrl.search);return NextResponse.redirect(url);
   }
   // Gated through. Sign-in surfaces don't require a session.
   if(isSignIn)return NextResponse.next();
   // Layer 2 — identity.
   if(!request.cookies.has("jobpilot_session")){
     if(isApi)return Response.json({error:"请先登录"},{status:401});
-    const url=request.nextUrl.clone();url.pathname="/invite";url.searchParams.set("next",pathname);return NextResponse.redirect(url);
+    const url=request.nextUrl.clone();url.pathname="/invite";url.search="";url.searchParams.set("next",pathname+request.nextUrl.search);return NextResponse.redirect(url);
   }
   return NextResponse.next();
 }

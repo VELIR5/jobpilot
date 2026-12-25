@@ -101,23 +101,28 @@ function plainText(value: string) {
 async function fetchPublicPage(rawUrl: string, fetchImpl: FetchLike, timeoutMs: number) {
   let current = await publicUrl(rawUrl);
   if (!current) return null;
+  const signal = AbortSignal.timeout(Math.min(timeoutMs, 10000));
   for (let redirects = 0; redirects <= 3; redirects += 1) {
     try {
       const response = await fetchImpl(current.toString(), {
         method: "GET",
         redirect: "manual",
         cache: "no-store",
-        signal: AbortSignal.timeout(Math.min(timeoutMs, 10000)),
+        signal,
         headers: { "User-Agent": "Mozilla/5.0 (compatible; JobPilotCatalog/1.0)" },
       });
       if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel().catch(() => undefined);
         const location = response.headers.get("location");
         if (!location || redirects === 3) return null;
         current = await publicUrl(new URL(location, current).toString());
         if (!current) return null;
         continue;
       }
-      if (!response.ok) return { url: current.toString(), status: response.status, text: "" };
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        return { url: current.toString(), status: response.status, text: "" };
+      }
       return { url: current.toString(), status: response.status, text: plainText(await readText(response, 512 * 1024)) };
     } catch {
       return null;
@@ -298,8 +303,9 @@ export async function collectWebSearchPlan(
     citedHosts = new Set<string>();
     // Google citations may redirect to the source. Resolve only public URLs and
     // keep the same page-level verification required by the Responses provider.
-    for (let index = 0; index < urls.length; index += 3) {
-      await Promise.all(urls.slice(index, index + 3).map(async (url) => {
+    const uniqueUrls = [...new Set(urls)];
+    for (let index = 0; index < uniqueUrls.length; index += 3) {
+      await Promise.all(uniqueUrls.slice(index, index + 3).map(async (url) => {
         if (hostOf(url) === "vertexaisearch.cloud.google.com") {
           const page = await fetchPublicPage(url, fetchImpl, options.requestTimeoutMs);
           if (page && hostOf(page.url) !== "vertexaisearch.cloud.google.com") addCitedUrl(citedHosts, page.url);

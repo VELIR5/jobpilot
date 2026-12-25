@@ -1,1 +1,26 @@
-<view class="page"><view class="hero"><text class="eyebrow">APPLICATIONS</text><text class="title">投递记录</text><button class="primary" loading="{{confirming}}" disabled="{{confirming}}" bindtap="confirm">确认已选择岗位</button></view><view wx:if="{{loading}}" class="loading">正在载入投递记录…</view><view wx:elif="{{error}}" class="card"><text class="error">{{error}}</text><button bindtap="load">重试</button></view><text wx:if="{{success}}" class="success">{{success}}</text><view wx:elif="{{!tasks.length}}" class="card"><text class="card-title">暂无投递记录</text></view><view wx:else><view wx:for="{{tasks}}" wx:key="id" class="card"><text class="card-title">{{item.jobTitle}}</text><text class="company">{{item.company}}</text><text class="status">{{item.status}}</text></view></view></view>
+<view class="page">
+  <view class="hero"><text class="eyebrow">APPLICATIONS</text><text class="title">投递记录</text></view>
+  <view wx:if="{{loading}}" class="loading">正在载入投递记录…</view>
+  <view wx:elif="{{error}}" class="card"><text class="error">{{error}}</text><button bindtap="load">刷新清单</button></view>
+  <block wx:else>
+    <view wx:if="{{chosen.length}}" class="card">
+      <text class="card-title">待确认 · {{chosen.length}} 个岗位</text>
+      <text wx:if="{{resume}}" class="muted">简历 · {{resume.name}}</text>
+      <text wx:else class="error">请先确认当前简历并重新匹配。</text>
+      <view wx:for="{{chosen}}" wx:key="confirmationId" class="card">
+        <text class="card-title">{{item.title}}</text>
+        <text class="company">{{item.company}}</text>
+        <text class="muted">{{item.channel}}</text>
+      </view>
+      <button class="primary" loading="{{confirming}}" disabled="{{confirming || !resume}}" bindtap="confirm">确认创建任务</button>
+    </view>
+    <text wx:if="{{success}}" class="success">{{success}}</text>
+    <view wx:if="{{!tasks.length}}" class="card"><text class="card-title">暂无投递记录</text></view>
+    <view wx:for="{{tasks}}" wx:key="id" class="card">
+      <text class="card-title">{{item.jobTitle}}</text>
+      <text class="company">{{item.company}}</text>
+      <text class="status">{{item.status}}</text>
+      <text wx:if="{{item.errorSummary}}" class="error">{{item.errorSummary}}</text>
+    </view>
+  </block>
+</view>

@@ -6,10 +6,11 @@ import { MATCH_RESULT_STORAGE_LIMIT } from "@/domain/match-visibility";
 
 export async function POST() {
   const user = await requireUser();
-  const resume = one<any>("SELECT * FROM resumes WHERE userId=? AND confirmed=1 ORDER BY updatedAt DESC LIMIT 1", user.id);
-  const preference = one<any>("SELECT * FROM preferences WHERE userId=? AND confirmed=1 ORDER BY updatedAt DESC LIMIT 1", user.id);
+  const resume = one<any>("SELECT * FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);
+  const preference = one<any>("SELECT * FROM preferences WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);
   if (!resume || !preference || !resume.currentVersionId) return Response.json({ error: "请先确认简历和求职需求" }, { status: 400 });
   const version = one<any>("SELECT * FROM resume_versions WHERE id=? AND resumeId=?", resume.currentVersionId, resume.id);
+  if (!version?.parsedJson) return Response.json({ error: "简历版本不可用，请重新确认简历" }, { status: 409 });
   const candidate = JSON.parse(version.parsedJson);
   const wantedCity = String(preference.city || candidate.city || "").trim();
   const priorUrls = all<{ sourceUrl: string }>(

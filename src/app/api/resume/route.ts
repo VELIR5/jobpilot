@@ -6,8 +6,10 @@ import { requireUser } from "@/infrastructure/auth";
 
 export async function POST(req: Request) {
   const user=await requireUser();
-  const form = await req.formData();
-  const file = form.get("file");
+  if (Number(req.headers.get("content-length")) > 5 * 1024 * 1024 + 65536)
+    return Response.json({ error: "文件过大，请上传 5MB 以内的简历" }, { status: 413 });
+  const form = await req.formData().catch(() => null);
+  const file = form?.get("file");
   if (!(file instanceof File)) return Response.json({ error: "请选择简历文件" }, { status: 400 });
   if (!RESUME_TYPES.includes(file.type as typeof RESUME_TYPES[number]) || file.size > 5 * 1024 * 1024) {
     return Response.json({ error: "仅支持 5MB 内的 PDF、DOCX 或 TXT" }, { status: 400 });
@@ -16,8 +18,7 @@ export async function POST(req: Request) {
   let text = "";
   try {
     text = await extractResumeText(bytes, file.type);
-  } catch (error) {
-    console.error("resume_extract_failed", error instanceof Error ? error.message : "unknown error");
+  } catch {
     return Response.json({ error: "无法读取这份简历，请确认文件未加密或损坏" }, { status: 422 });
   }
   if (text.trim().length < 20) return Response.json({ error: "没有提取到足够文字；扫描版 PDF 请先进行 OCR" }, { status: 422 });
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
   await mkdir(directory, { recursive: true });
   const resumeId = id();
   const filePath = path.join(/* turbopackIgnore: true */ directory, resumeId);
-  await writeFile(filePath, bytes);
+  await writeFile(filePath, bytes, { flag: "wx", mode: 0o600 });
   try {
     const parsed = structureResume(text);
     const missing = Object.entries(parsed).filter(([, value]) => !value || (Array.isArray(value) && !value.length)).map(([key]) => key);

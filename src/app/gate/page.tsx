@@ -1,4 +1,5 @@
 "use client";
+import { submitSignIn } from "@/components/sign-in";
 import { useState } from "react";
 import { LockKeyhole } from "lucide-react";
 
@@ -20,11 +21,13 @@ export default function GatePage() {
             event.preventDefault();
             setBusy(true);
             setError("");
-            const values = Object.fromEntries(new FormData(event.currentTarget));
-            const response = await fetch("/api/gate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) });
-            const data = await response.json();
-            if (!response.ok) { setError(data.error || "验证失败"); setBusy(false); return; }
-            location.href = new URLSearchParams(location.search).get("next") || "/";
+            try {
+              setError(await submitSignIn("/api/gate", event.currentTarget));
+            } catch {
+              setError("服务暂时不可用，请检查网络后重试。");
+            } finally {
+              setBusy(false);
+            }
           }}
         >
           <label>访问密码<input autoFocus required name="password" type="password" autoComplete="off" /></label>
