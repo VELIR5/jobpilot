@@ -162,7 +162,7 @@ export default function JobPilot() {
     return (
       <main className="center">
         <RefreshCw className="spin" />
-        <p>正在载入本地数据…</p>
+        <p>正在载入账户数据…</p>
       </main>
     );
   if (error)
@@ -925,6 +925,8 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
 function failureHint(t: any): string {
   const emailNeedsFix = t.adapter === "email" && ["FAILED", "NEEDS_USER"].includes(t.status);
   if (emailNeedsFix) {
+    if (t.errorCode === "JOB_UNAVAILABLE") return "请在官方页面确认岗位是否仍在招聘。";
+    if (t.errorCode === "RECIPIENT_CHANGED") return "请核对官方招聘邮箱，再决定是否使用指定邮箱投递。";
     const s = String(t.errorSummary || "");
     if (t.errorCode === "DELIVERY_UNKNOWN" || /状态未知/.test(s))
       return "请求超时不代表一定没发出。请先检查 Gmail“已发送”或登录邮箱中的密送副本，确认没有邮件后再重试，避免重复投递。";
@@ -1182,7 +1184,7 @@ function Applications({ state, reload }: { state: State; reload: any }) {
                       </span>
                     </button>
                   )}
-                  {t.adapter === "email" && ["FAILED", "NEEDS_USER"].includes(t.status) && (
+                  {t.adapter === "email" && !["JOB_UNAVAILABLE", "RECIPIENT_CHANGED"].includes(t.errorCode) && ["FAILED", "NEEDS_USER"].includes(t.status) && (
                     <button
                       className="retry"
                       disabled={taskBusy === t.id}
@@ -1306,13 +1308,17 @@ function ImprovedResumeUpload({ go, reload }: { go: (path: string) => void; relo
             name="file"
             type="file"
             accept=".pdf,.docx,.txt"
-            onChange={(event) =>
-              setFileName(event.target.files?.[0]?.name || "")
-            }
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              const invalid = file && (file.size > 5 * 1024 * 1024 || !/\.(pdf|docx|txt)$/i.test(file.name));
+              setError(invalid ? "请选择 5MB 以内的 PDF、DOCX 或 TXT 文件" : "");
+              setFileName(invalid ? "" : file?.name || "");
+              if (invalid) event.target.value = "";
+            }}
           />
           <strong>{fileName || "选择简历文件"}</strong>
           <span>
-            {fileName ? "已选择，点击下方按钮开始解析" : "文件仅保存在本机"}
+            {fileName ? "已选择，点击下方按钮开始解析" : "上传后由 JobPilot 服务器保存和解析"}
           </span>
         </label>
         {error && (
@@ -1354,7 +1360,7 @@ function ConnectionSettings({ state, go }: { state: State; go: any }) {
           退出登录
         </button>
         <p className="muted">
-          进站只使用共享访问密码。Gmail 身份通过官方授权验证；其他邮箱以输入的地址建立隔离账户。
+          使用共享访问密码进入本站。直接输入邮箱登录时，系统不会验证邮箱所有权。
         </p>
       </div>
       <div className="detail-group">

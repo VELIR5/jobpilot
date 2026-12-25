@@ -37,7 +37,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
     return Response.json({ error: "本轮岗位已经完成确认，请刷新搜索下一批岗位" }, { status: 409 });
 
   const results = all<any>(
-    `SELECT r.id,r.jobId,j.title,j.company,j.applicationType,j.applicationEmail,j.applicationUrl,s.verified sourceVerified
+    `SELECT r.id,r.jobId,j.title,j.company,j.applicationType,j.applicationEmail,j.applicationUrl,j.sourceEvidenceJson,s.verified sourceVerified
      FROM match_results r
      JOIN jobs j ON j.id=r.jobId
      JOIN sources s ON s.id=j.sourceId
@@ -85,7 +85,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
       const taskId = id();
       const time = now();
       run(
-        "INSERT INTO application_tasks(id,jobId,resumeVersionId,idempotencyKey,status,adapter,errorCode,errorSummary,attempts,createdAt,updatedAt,userId,recipientEmail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO application_tasks(id,jobId,resumeVersionId,idempotencyKey,status,adapter,errorCode,errorSummary,attempts,createdAt,updatedAt,userId,recipientEmail,sourceEvidenceJson) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         taskId,
         item.jobId,
         resume.currentVersionId,
@@ -103,6 +103,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
         time,
         user.id,
         gate.status === "WAITING" ? item.applicationEmail : null,
+        item.sourceEvidenceJson ?? null,
       );
       addHistory(taskId, gate.status, gate.reason);
       task = { id: taskId, status: gate.status };

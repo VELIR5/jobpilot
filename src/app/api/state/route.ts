@@ -102,16 +102,16 @@ export async function GET(request: Request) {
       histories.set(entry.taskId, entries);
     }
     const tasks = all<any>(
-      `SELECT t.*,j.title jobTitle,j.company,j.applicationUrl,j.applicationType,j.sourceEvidenceJson,j.sourceVerifiedAt,s.verified sourceVerified
+      `SELECT t.*,j.title jobTitle,j.company,j.applicationUrl,j.applicationType,COALESCE(t.sourceEvidenceJson,j.sourceEvidenceJson) evidenceJson,j.sourceVerifiedAt,s.verified sourceVerified
        FROM application_tasks t
        JOIN jobs j ON j.id=t.jobId
        LEFT JOIN sources s ON s.id=j.sourceId
        WHERE t.userId=? ORDER BY t.updatedAt DESC`,
       user.id,
-    ).map((t) => ({
+    ).map(({ evidenceJson, ...t }) => ({
       ...t,
       sourceVerified: !!t.sourceVerified,
-      sourceEvidence: parseStoredJson(t.sourceEvidenceJson),
+      sourceEvidence: parseStoredJson(evidenceJson),
       sourceVerifiedAt: t.sourceVerifiedAt || null,
       history: histories.get(t.id) ?? [],
     }));

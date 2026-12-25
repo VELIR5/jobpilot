@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { createHash } from "node:crypto";
-import { one, run, transaction } from "@/infrastructure/db";
+import { now, one, run, transaction } from "@/infrastructure/db";
 import { createBearerSession, createMiniappBindingToken, verifyMiniappBindingToken } from "@/infrastructure/auth";
-import { now } from "@/infrastructure/db";
 
 const schema = z.object({ code: z.string().min(1).max(512) });
 
@@ -32,7 +31,7 @@ const bindSchema = z.object({
 
 export async function PUT(request: Request) {
   const parsed = bindSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return Response.json({ error: "请使用网页端生成的 16 位绑定码", code: "CONFLICT" }, { status: 409 });
+  if (!parsed.success) return Response.json({ error: "请使用网页端生成的 16 位绑定码", code: "VALIDATION_ERROR" }, { status: 400 });
   const openid = verifyMiniappBindingToken(parsed.data.bindingToken);
   if (!openid) return Response.json({ error: "微信会话已过期，请重新登录", code: "UNAUTHENTICATED" }, { status: 401 });
   const hash = createHash("sha256").update(parsed.data.code).digest("hex");

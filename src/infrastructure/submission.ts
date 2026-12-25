@@ -1,5 +1,5 @@
 import MailComposer from "nodemailer/lib/mail-composer";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { googleAccessToken } from "./oauth-google";
 
 export interface SubmissionAdapter { submit(taskId:string): Promise<{ok:boolean; reference?:string; error?:string}>; }
@@ -82,7 +82,7 @@ export class ResendSubmissionAdapter implements SubmissionAdapter {
   async submit(){return {ok:false,error:"邮件任务缺少经过应用层校验的投递载荷"}}
   async send(input:SendInput){
     try{
-      const content=readFileSync(input.resumePath).toString("base64");
+      const content=await readFile(input.resumePath, "base64");
       const displayName=(input.fromName||"求职者").replace(/[<>"\\\r\n]/g,"").trim()||"求职者";
       const visibleEmail=(input.replyTo||"").replace(/[<>"\\\r\n]/g,"").trim();
       const visibleSender=visibleEmail?`${visibleEmail} via JobPilot`:`${displayName} via JobPilot`;
