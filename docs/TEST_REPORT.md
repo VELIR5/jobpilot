@@ -1,3 +1,5 @@
+ > Historical notes for older releases. For 0.2.0, use the [launch guide](LAUNCH.md) and current README. Direct email sign-in is retired.
+
 # Test Report
 
 ## 2026-09-05 session — scheduled local job catalog
@@ -69,7 +71,7 @@ Verification this session:
 - `npx tsc --noEmit`: passed (exit 0).
 - `npm run build`: passed (exit 0) with the server stopped first, then restarted — no `database is locked` error, confirming the `busy_timeout` fix.
 - Playwright mobile acceptance (headless system Chrome) on the public `/invite` page at 375x812, 390x844, 430x932 and 1280x800: unauthenticated root redirected to `/invite`, horizontal overflow was 0 px on every viewport, content rendered (2 inputs, 3 buttons), and no console errors were logged.
-- Public tunnel (ngrok): `GET /` returned 307 → `/invite?next=%2F` and `GET /invite` returned 200 through `https://cartwheel-synopsis-handyman.ngrok-free.dev` on an actual public request.
+- Public tunnel (ngrok): `GET /` returned 307 → `/invite?next=%2F` and `GET /invite` returned 200 through `https://historical-host.example` on an actual public request.
 
 Not verified this session (not bypassed): authenticated-screen responsive re-checks require the invite/login password, which is protected — only the public invite page and the auth-gate redirect were exercised. A non-empty live `web_search` result was not forced, so end-to-end display of a real live job remains pending (see Remaining warnings).
 
@@ -119,7 +121,7 @@ Verification this session:
 - `npm test`: 5 files, **23 tests** passed (was 21; +2). New `job-search` tests: (1) with `JOBPILOT_VERIFY_URLS=1`, an uncited host that answers 200 is accepted while an uncited host that answers 404 is dropped; (2) with the flag unset, uncited jobs are neither verified (zero verification fetches) nor accepted. DNS `lookup` is mocked to a public IP so the SSRF guard stays hermetic; `fetch` is mocked; no network or email is used.
 - `npx tsc --noEmit`: passed (exit 0). `npm run build`: passed (exit 0), all 15 routes compiled. Running server stopped first, rebuilt, restarted on the new build.
 - Login flow against the restarted server: `POST /api/invite` with a wrong password → **401**; with the shared password and a fresh test email → **200** with an `HttpOnly; Secure; SameSite=lax` `jobpilot_session` cookie (create path); the same email again → **200** (find path, no duplicate). The throwaway test account was deleted afterward (1 row), leaving the database unchanged.
-- Auth gate + public tunnel: local `GET /` → 307 → `/invite`, local `GET /invite` → 200, and public `GET /invite` → 200 through `https://cartwheel-synopsis-handyman.ngrok-free.dev` on a real request.
+- Auth gate + public tunnel: local `GET /` → 307 → `/invite`, local `GET /invite` → 200, and public `GET /invite` → 200 through `https://historical-host.example` on a real request.
 
 ## 2026-08-12 session — broaden source scope + capture directly-usable emails
 
@@ -160,23 +162,23 @@ New/changed:
 
 Verification this session:
 - `npx tsc --noEmit`: 0. `npm test`: 5 files, 23 tests pass (unchanged suites). `npm run build`: 0 — both `/api/oauth/google/start` and `/api/oauth/google/callback` compiled.
-- Live route checks against the restarted server: `GET /api/oauth/google/start` **without** a session → **401** (middleware-protected); after owner login, **with** the session and `GOOGLE_OAUTH_CLIENT_ID` still empty → **307 → `https://cartwheel-synopsis-handyman.ngrok-free.dev/profile?emailAuth=google_unconfigured`** (confirms the route runs, reads the user, and builds the redirect from `JOBPILOT_PUBLIC_URL`). `/invite` still 200. No email sent.
+- Live route checks against the restarted server: `GET /api/oauth/google/start` **without** a session → **401** (middleware-protected); after owner login, **with** the session and `GOOGLE_OAUTH_CLIENT_ID` still empty → **307 → `https://historical-host.example/profile?emailAuth=google_unconfigured`** (confirms the route runs, reads the user, and builds the redirect from `JOBPILOT_PUBLIC_URL`). `/invite` still 200. No email sent.
 
 Pending (external, user-owned): the actual Google consent hop needs a Google Cloud OAuth client — client id/secret in `.env` + the exact redirect URI `…/api/oauth/google/callback` registered + test users added. Steps in `docs/GOOGLE_OAUTH_SETUP.md`. Note: in "Testing" publishing status, Google refresh tokens expire after **7 days** (users re-click connect weekly) and testers see an "unverified app" warning; removing both requires publishing + Google verification.
 
 ## 2026-08-13 session — access gate + OAuth-as-login (Phases 1–2)
 
-User request: (a) a shared **site access password `jobpilot2026`** to enter; (b) drop the redundant per-user login password; (c) identity via **their own email**, ideally one-click Gmail/Outlook OAuth (which is *also* the send authorization). Only Gmail/Outlook may log in (no email-only fallback in the final state). Correction surfaced and accepted: users must never type their real email password into our site — OAuth is exactly what replaces that.
+User request: (a) a shared **site access password `[removed legacy credential]`** to enter; (b) drop the redundant per-user login password; (c) identity via **their own email**, ideally one-click Gmail/Outlook OAuth (which is *also* the send authorization). Only Gmail/Outlook may log in (no email-only fallback in the final state). Correction surfaced and accepted: users must never type their real email password into our site — OAuth is exactly what replaces that.
 
 Delivered this session (Phases 1–2; Microsoft = Phase 3 pending an Azure app, remove-interim = Phase 4):
-- **Access gate** (`src/app/api/gate/route.ts`, `src/app/gate/page.tsx`, `.env` `JOBPILOT_ACCESS_PASSWORD_HASH`=sha256("jobpilot2026")): `/gate` verifies the shared password (fail-closed if unset) and sets a signed httpOnly `jobpilot_gate` cookie.
+- **Access gate** (`src/app/api/gate/route.ts`, `src/app/gate/page.tsx`, `.env` `JOBPILOT_ACCESS_PASSWORD_HASH`=sha256("[removed legacy credential]")): `/gate` verifies the shared password (fail-closed if unset) and sets a signed httpOnly `jobpilot_gate` cookie.
 - **Two-layer middleware** (`src/middleware.ts`): layer 1 requires `jobpilot_gate` (else → `/gate`, or 401 for api); sign-in surfaces (`/invite`, `/api/invite`, `/api/oauth/*`) pass without a session; layer 2 requires `jobpilot_session` (else → `/invite`, or 401).
 - **Google OAuth = login** (`src/app/api/oauth/google/{start,callback}/route.ts`, `findOrCreateOAuthUser` in `auth.ts`, `sessionCookie` helper for setting the session on a redirect Response): start needs only the gate; callback verifies CSRF state, exchanges the code, finds/creates the user by the Google email, sets the session, and stores the encrypted refresh token + `authProvider=google`. One flow logs in *and* authorizes sending.
 - **Interim email-only login** (`src/app/api/invite/route.ts` now email-only via `findOrCreateOAuthUser`; the per-user password check is removed). `src/app/invite/page.tsx` reworked to a Google-login primary button, a disabled Microsoft placeholder, a collapsed email-only "临时通道", an `authError` banner, and a streamlined guide. Styles in `globals.css`.
 
 Verification (restarted server):
 - `npx tsc --noEmit` 0; `npm test` 23 pass; `npm run build` 0.
-- Live flow (curl): no cookie `GET /` → **307 `/gate?next=/`**; `GET /gate` → **200**; `POST /api/gate` wrong → **401**, `jobpilot2026` → **200 + `jobpilot_gate`**; gated no-session `GET /` → **307 `/invite`**; `GET /invite` → **200**; gated `GET /api/oauth/google/start` (no client id) → **307 `/invite?authError=google_unconfigured`** (route reachable without a session, redirect built from `JOBPILOT_PUBLIC_URL`); gated `POST /api/invite {email}` → **200 + `jobpilot_session`** (email-only login, no password); gated+session `GET /` → **200**; public `GET /gate` → **200**. Throwaway test account deleted. No email sent.
+- Live flow (curl): no cookie `GET /` → **307 `/gate?next=/`**; `GET /gate` → **200**; `POST /api/gate` wrong → **401**, `[removed legacy credential]` → **200 + `jobpilot_gate`**; gated no-session `GET /` → **307 `/invite`**; `GET /invite` → **200**; gated `GET /api/oauth/google/start` (no client id) → **307 `/invite?authError=google_unconfigured`** (route reachable without a session, redirect built from `JOBPILOT_PUBLIC_URL`); gated `POST /api/invite {email}` → **200 + `jobpilot_session`** (email-only login, no password); gated+session `GET /` → **200**; public `GET /gate` → **200**. Throwaway test account deleted. No email sent.
 
 Pending: Google client id/secret in `.env` to exercise the real Google consent + login hop (redirect URI unchanged: `…/api/oauth/google/callback`); Phase 3 Microsoft login+send via Graph `/sendMail` (needs an Azure app); Phase 4 removes the interim email login for OAuth-only.
 

@@ -20,6 +20,7 @@ Supported source kinds:
 
 - `greenhouse`: Greenhouse board API, normally a URL under
   `boards-api.greenhouse.io` with `?content=true`.
+- `ashby`: [Ashby Job Postings API](https://developers.ashbyhq.com/docs/public-job-posting-api) for an authorized employer board. Set `company` explicitly. Only listings with `isListed=true` are considered.
 - `lever`: Lever postings API, normally a URL under `api.lever.co`.
 - `json`: a JSON feed with an array at the root, `items`, `jobs`,
   `data.items`, `data.jobs`, or a configured `itemsPath`.
@@ -30,7 +31,7 @@ The optional background web collector uses the configured model provider only
 from the worker. It searches generic city and role-family plans, never includes
 a user's resume or contact details, and applies the same public-page, citation,
 city, expiry, and no-fabrication checks before a job enters the catalog. Set
-`JOBPILOT_CATALOG_WEB_SEARCH=0` to disable it.
+`JOBPILOT_CATALOG_WEB_SEARCH=1` to opt in with a configured provider. It is disabled by default.
 
 Example:
 

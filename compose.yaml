@@ -1,0 +1,23 @@
+services:
+  jobpilot:
+    build:
+      context: .
+      args:
+        RELEASE_SHA: ${JOBPILOT_RELEASE_SHA:-unknown}
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      JOBPILOT_DATA_DIR: /var/lib/jobpilot/db
+      JOBPILOT_UPLOAD_DIR: /var/lib/jobpilot/uploads
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - jobpilot-data:/var/lib/jobpilot
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  jobpilot-data:

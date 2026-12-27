@@ -1,7 +1,8 @@
+import { z } from "zod";
 import { createHash } from "node:crypto";
 import { buildJobFingerprint } from "@/domain/job-identity";
 import { processApplicationTask } from "@/application/process-application-task";
-import { requireUser } from "@/infrastructure/auth";
+import { authenticated } from "@/infrastructure/api";
 import { id, now, one, run, transaction } from "@/infrastructure/db";
 
 function cleanText(value: unknown, max = 120) {
@@ -13,15 +14,14 @@ function cleanText(value: unknown, max = 120) {
 }
 
 function isEmail(value: string) {
-  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+  return z.string().max(254).email().safeParse(value).success;
 }
 
 function addHistory(taskId: string, status: string, reason: string) {
   run("INSERT INTO application_history VALUES(?,?,?,?,?)", id(), taskId, status, reason, now());
 }
 
-export async function POST(req: Request) {
-  const user = await requireUser();
+export const POST = authenticated(async (req, user) => {
   let body: any;
   try {
     body = await req.json();
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
   if (body?.confirmed !== true)
     return Response.json({ error: "请先在页面确认收件人和发送动作" }, { status: 400 });
 
-  const target = cleanText(body?.to, 254).toLowerCase();
+  const target = typeof body.to === "string" ? body.to.trim().toLowerCase() : "";
   if (!isEmail(target))
     return Response.json({ error: "请输入有效的收件邮箱" }, { status: 400 });
 
@@ -45,6 +45,8 @@ export async function POST(req: Request) {
   if (body.resumeVersionId !== resume.currentVersionId)
     return Response.json({ error: "简历版本已变化，请刷新并重新确认" }, { status: 409 });
 
+  if ([body.company, body.title].some(field => field != null && (typeof field !== "string" || field.trim().length > 160)))
+    return Response.json({ error: "请缩短公司名称和岗位名称" }, { status: 400 });
   const company = cleanText(body?.company, 160) || "未填写公司";
   const title = cleanText(body?.title, 160) || "指定邮箱投递";
   const fingerprint = buildJobFingerprint({
@@ -59,6 +61,8 @@ export async function POST(req: Request) {
   const sourceId = `manual-source-${digest}`;
 
   const record = transaction(() => {
+    const current = one<{ currentVersionId: string }>("SELECT * FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);
+    if (current?.currentVersionId !== body.resumeVersionId) return null;
     const existing = one<{ id: string; status: string }>(
       "SELECT id,status FROM application_tasks WHERE idempotencyKey=? AND userId=?",
       key,
@@ -120,6 +124,7 @@ export async function POST(req: Request) {
     return { created: true as const, id: taskId, status: "WAITING" };
   });
 
+  if (!record) return Response.json({ error: "简历已更新，请刷新并重新确认" }, { status: 409 });
   if (!record.created) {
     return Response.json({
       ok: record.status === "SUCCESS",
@@ -143,4 +148,4 @@ export async function POST(req: Request) {
     alreadyHandled: result.alreadyHandled || false,
     error: result.error,
   });
-}
+});

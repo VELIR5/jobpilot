@@ -4,6 +4,7 @@
   <block wx:else>
     <view class="hero"><text class="eyebrow">JOBPILOT / HOME</text><text class="title">{{state.user.email}}</text><text class="muted">从简历到岗位，再到投递，所有进度集中在这里。</text></view>
     <view class="grid">
+      <view class="card action" bindtap="openTracker"><text class="card-title">求职看板</text><text class="muted">记录职位、面试进度和跟进日期</text><text class="arrow">→</text></view>
       <view class="card action" bindtap="openMatches"><text class="card-title">匹配岗位</text><text class="muted">从后台岗位库查看最新真实岗位</text><text class="arrow">→</text></view>
       <view class="card action" bindtap="openResume"><text class="card-title">当前简历</text><text class="muted">{{state.resume ? (state.resume.confirmed ? "已确认，可开始匹配" : "等待确认") : "尚未上传"}}</text><text class="arrow">→</text></view>
       <view class="card action" bindtap="openPreferences"><text class="card-title">求职偏好</text><text class="muted">{{state.preference ? "已设置，可随时更新" : "尚未设置"}}</text><text class="arrow">→</text></view>

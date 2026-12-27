@@ -6,39 +6,21 @@
 
 [English](README.md) · [在线演示](https://job.vcrelay.com) · [Issues](https://github.com/VELIR5/jobpilot/issues)
 
-JobPilot 是一个结合简历信息的岗位匹配与投递辅助工具，帮助求职者完成
-简历解析、求职偏好设置、真实岗位搜索、匹配证据查看，以及在用户明确
-确认后准备或提交投递。
+JobPilot 是面向个人求职者的中文工作台。用一份看板管理外部职位和匹配岗位，把简历核对、申请、面试准备和下次联系放在同一处。
 
-仓库包含 Next.js 网页端和原生微信小程序端。两个客户端共用服务端领域
-逻辑和 API 契约。
+[下载版本](https://github.com/VELIR5/jobpilot/releases) · [上线与升级指南](docs/LAUNCH.md) · [产品调研](docs/MARKET.md) · [更新日志](CHANGELOG.md)
 
-> 在线演示地址只是一个部署端点，不代表可用性或邮件送达保证。岗位数据、
-> 岗位源内容和邮件送达状态都必须由用户独立复核。
+![JobPilot 公开体验页](data/screenshots/workspace-web.png)
 
-## 立即使用
+## 0.2.0 使用流程
 
-打开公网网页端：
+1. 访问 `/welcome`，直接粘贴两段文字对照岗位关键词。该区域仅在浏览器内计算。
+2. 邮箱验证码或 Google 授权登录。可直接在看板记录职位、跟进日期、面试阶段和笔记，导出日历。
+3. 如需匹配，上传 PDF、DOCX 或 TXT 简历并确认信息，填写目标城市、岗位方向、行业和工作方式。系统对新鲜岗位评分，保留前 30 条，支持查看已浏览但未投递的职位。
+4. 核对来源、收件人与简历附件。网页可经最终确认发信，也可在官方入口申请。小程序仅创建任务，网页负责发送。
+5. 在「我的」导出结构化数据、退出所有设备、解除绑定、管理订单或注销。微信首次绑定需在网页生成一次性码，5 分钟内使用。
 
-**[https://job.vcrelay.com](https://job.vcrelay.com)**
-
-使用邮箱登录，上传简历，填写求职偏好，然后查看匹配岗位，再决定是否投递。
-
-首次绑定微信小程序时，在网页端「我的」中生成一次性绑定码，5 分钟内粘贴到小程序。网页的共享访问密码和邮箱输入适用于受信任的小范围使用，不能验证邮箱所有权。
-
-匹配时先对符合城市和时效要求的岗位评分，再保存前 30 条。确认投递时请核对简历、岗位和收件渠道。小程序只创建任务，发送邮件或手动申请请进入网页版投递记录。更新服务端后请同步更新小程序，已打开的旧网页需要刷新。
-
-## 功能范围
-
-- 邮箱访问和签名 HttpOnly 浏览器会话。
-- 简历上传，以及 PDF/DOCX 文本提取和用户确认。
-- 目标城市、岗位方向、行业和工作方式设置。
-- 后台岗位库从管理员配置的公开 ATS、JSON、RSS 或 Atom 来源定时更新，并进行确定性规范化、过期处理、去重和本地筛选。
-- 也可选用后台联网采集器，以通用城市和岗位方向搜索扩充岗位库；它不会把用户简历发送给采集器。
-- 明确区分“可邮件投递岗位”和“官方入口手动投递岗位”。
-- 投递任务、幂等控制、状态历史和按用户隔离的数据记录。
-- 可选 Google OAuth，以及通过 Resend 的平台统一邮件代发。
-- 微信小程序登录、简历、偏好、岗位匹配和投递记录页面。
+自托管默认包含岗位准备清单。可选付费方案为支付宝单次购买 30 天，不自动续费。默认不收款。正式上线前先运行 `npm run preflight:production`，并按[指南](docs/LAUNCH.md)验收。线上地址可能仍运行早期版本，使用 `npm run release:status` 核实。
 
 ## 安全边界
 
@@ -54,19 +36,20 @@ JobPilot 选择如实返回较少结果，而不是用虚构结果补足数量�
 
 ## 环境要求
 
-- Node.js 22.5 或更高版本。内置 SQLite 运行时要求 Node 22。
+- Node.js 22.16 或更高版本。内置 SQLite 运行时要求 Node 22。
 - npm，以及安装锁定依赖所需的网络连接。
-- 自托管时，需要由管理员在 `config/job-feeds.json` 配置至少一个公开岗位源，或明确配置后台联网采集器。
+- 启用岗位推荐时，需要由管理员在 `config/job-feeds.json` 配置至少一个公开岗位源，或明确配置后台联网采集器。
 - 启用 Google 登录时需要 Google Cloud OAuth 凭据。
 - 启用微信登录交换时需要微信小程序凭据。
-- 启用平台统一代发时需要 Resend 发信凭据。
+- 邮箱验证码与平台统一代发使用 Resend。必须至少配置一个可用的验证通道才能登录。
 
 ## 本地开发
 
 ```powershell
 npm ci
-Copy-Item .env.example .env
-# 使用你自己的本地密钥填写 .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# 设置开发地址及认证通道，填写会话密钥和访问设置
+npm run preflight
 npm run db:push
 npm run dev
 ```
@@ -78,9 +61,9 @@ npm run dev
 
 | 变量 | 用途 |
 | --- | --- |
-| `JOBPILOT_SESSION_SECRET` | 签名浏览器和 Bearer 会话，应使用长随机值。 |
+| `JOBPILOT_SESSION_SECRET` | 保护会话摘要和加密授权，使用持久化高强度随机值。 |
 | `JOBPILOT_ACCESS_PASSWORD_HASH` | 进入登录页的共享访问密码哈希。 |
-| `JOBPILOT_INVITE_PASSWORD_HASH` | 注册用户时使用的邀请码哈希。 |
+| `JOBPILOT_PUBLIC_SIGNUP` | 设为 1 可关闭共用访问门槛，邮箱身份仍需验证。 |
 | `JOBPILOT_CATALOG_REFRESH_MINUTES` | 后台更新间隔，默认 60 分钟。 |
 | `JOBPILOT_CATALOG_STALE_HOURS` | 岗位未再次出现后仍可检索的时间，默认 48 小时。 |
 | `JOBPILOT_CATALOG_MAX_ACTIVE_JOBS` | 岗位库有效岗位上限，默认 5000。 |

@@ -1,3 +1,4 @@
+import "../scripts/runtime-env";
 import { now, run } from "../src/infrastructure/db";
 
 if (!process.argv.includes("--init-only")) {

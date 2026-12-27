@@ -108,7 +108,7 @@ beforeEach(() => {
 
 describe("match persistence", () => {
   it("stores the actual source-verification state, fingerprint, and evidence snapshot", async () => {
-    const response = await POST();
+    const response = await POST(new Request("http://localhost/api/matches", { method: "POST" }));
     const body = await response.json();
 
     expect(response.status).toBe(200);

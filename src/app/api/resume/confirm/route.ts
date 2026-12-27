@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { id, now, one, run, transaction } from "@/infrastructure/db";
-import { requireUser } from "@/infrastructure/auth";
+import { authenticated } from "@/infrastructure/api";
 
 const field = z.string().trim().max(256).optional();
 const schema = z.object({
@@ -13,8 +13,7 @@ const schema = z.object({
   }).refine((value) => Object.values(value).some((v) => Array.isArray(v) ? v.some(Boolean) : !!v)),
 });
 
-export async function POST(req: Request) {
-  const user = await requireUser();
+export const POST = authenticated(async (req, user) => {
   const input = schema.safeParse(await req.json().catch(() => null));
   if (!input.success)
     return Response.json({ error: "请核对简历信息、毕业年份和字段长度后重试" }, { status: 400 });
@@ -30,4 +29,4 @@ export async function POST(req: Request) {
     run("UPDATE resumes SET confirmed=1,currentVersionId=?,updatedAt=? WHERE id=? AND userId=?", versionId, timestamp, resumeId, user.id);
     return Response.json({ ok: true, versionId });
   });
-}
+});

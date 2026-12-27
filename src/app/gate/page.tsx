@@ -1,7 +1,7 @@
 "use client";
 import { submitSignIn } from "@/components/sign-in";
 import { useState } from "react";
-import { LockKeyhole } from "lucide-react";
+import { Brand } from "@/components/Brand";
 
 export default function GatePage() {
   const [error, setError] = useState("");
@@ -9,11 +9,11 @@ export default function GatePage() {
   return (
     <main className="invite-page">
       <div className="invite-panel">
-        <LockKeyhole />
+        <Brand />
         <div className="eyebrow">JobPilot 访问</div>
         <h1>输入访问密码</h1>
         <p className="muted">
-          这是进入本站的访问密码。进入后，用你自己的邮箱登录（无需在本站设置额外密码）。
+          当前站点仅受邀开放。输入运营方提供的访问密码后，再验证你的邮箱。
         </p>
         <form
           className="form-grid"
@@ -30,7 +30,7 @@ export default function GatePage() {
             }
           }}
         >
-          <label>访问密码<input autoFocus required name="password" type="password" autoComplete="off" /></label>
+          <label>访问密码<input autoFocus required name="password" type="password" autoComplete="current-password" /></label>
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary" disabled={busy}>{busy ? "正在验证…" : "进入"}</button>
         </form>

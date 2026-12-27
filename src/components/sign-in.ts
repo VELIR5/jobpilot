@@ -1,4 +1,4 @@
-export async function submitSignIn(endpoint: "/api/gate" | "/api/invite", form: HTMLFormElement) {
+export async function submitSignIn(endpoint: "/api/gate", form: HTMLFormElement) {
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -6,8 +6,14 @@ export async function submitSignIn(endpoint: "/api/gate" | "/api/invite", form: 
   });
   const data = await response.json();
   if (!response.ok || data?.ok !== true) return data?.error || "验证失败，请重试";
+  finishLogin();
+  return "";
+}
+
+export function finishLogin() {
   const next = new URLSearchParams(location.search).get("next") || "/";
-  const target = new URL(next, location.origin);
+  let target: URL;
+  try { target = new URL(next, location.origin); } catch { target = new URL("/", location.origin); }
   location.replace(target.origin === location.origin && next.startsWith("/") ? target.href : "/");
   return "";
 }

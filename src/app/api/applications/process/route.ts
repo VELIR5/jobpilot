@@ -1,8 +1,7 @@
 import { processApplicationTask } from "@/application/process-application-task";
-import { requireUser } from "@/infrastructure/auth";
+import { authenticated } from "@/infrastructure/api";
 
-export async function POST(req: Request) {
-  const user = await requireUser();
+export const POST = authenticated(async (req, user) => {
   let taskId = "";
   try {
     const body = await req.json();
@@ -15,4 +14,4 @@ export async function POST(req: Request) {
   const result = await processApplicationTask(user, taskId);
   const { httpStatus, ...body } = result;
   return Response.json(body, { status: httpStatus || 200 });
-}
+});

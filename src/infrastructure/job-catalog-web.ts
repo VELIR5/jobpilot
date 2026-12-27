@@ -1,12 +1,10 @@
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { z } from "zod";
+import { emailFrom, isPublicConfiguredUrl } from "./job-catalog-feeds";
 import { normalizeCity, sameCity } from "@/domain/matching";
 import {
   catalogWebSearchConfig,
   catalogWebSearchPlans,
   type CatalogFeedConfig,
-  type CatalogSettings,
   type CatalogWebSearchPlan,
   type RawCatalogItem,
 } from "@/domain/job-catalog";
@@ -35,32 +33,8 @@ function hostOf(value: string) {
   try { return new URL(value).host.replace(/^www\./i, "").toLowerCase(); } catch { return ""; }
 }
 
-function isPrivateAddress(address: string) {
-  const value = address.toLowerCase();
-  if (value === "::" || value === "::1" || value.startsWith("fe80:") || value.startsWith("fc") || value.startsWith("fd")) return true;
-  const mapped = value.startsWith("::ffff:") ? value.slice(7) : value;
-  const octets = mapped.split(".");
-  if (octets.length !== 4 || !octets.every((part) => /^\d+$/.test(part))) return false;
-  const [a, b] = octets.map(Number);
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-}
-
-async function publicUrl(rawUrl: string): Promise<URL | null> {
-  let url: URL;
-  try { url = new URL(rawUrl); } catch { return null; }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  const hostname = url.hostname.replace(/^\[|\]$/g, "");
-  const lower = hostname.toLowerCase();
-  if (!lower || lower === "localhost" || lower.endsWith(".localhost") || lower.endsWith(".local") || lower.endsWith(".internal")) return null;
-  if (url.username || url.password) return null;
-  try {
-    if (isIP(hostname)) return isPrivateAddress(hostname) ? null : url;
-    const addresses = await lookup(hostname, { all: true });
-    return addresses.length && addresses.every((entry) => !isPrivateAddress(entry.address)) ? url : null;
-  } catch {
-    return null;
-  }
+async function publicUrl(rawUrl: string) {
+  return await isPublicConfiguredUrl(rawUrl) ? new URL(rawUrl) : null;
 }
 
 async function readText(response: Response, maxBytes: number) {
@@ -150,30 +124,28 @@ async function verifyWebJob(
   const sourceHost = hostOf(job.sourceUrl);
   if (!sourceHost || !citedHosts.has(sourceHost)) return null;
   const page = await fetchPublicPage(job.sourceUrl, fetchImpl, timeoutMs);
-  if (!page || !page.text) return null;
+  if (!page || !page.text || hostOf(page.url) !== sourceHost) return null;
   const normalized = normalizeEvidenceTerm(page.text);
-  const titleFound = normalized.includes(normalizeEvidenceTerm(job.title));
-  const companyFound = normalized.includes(normalizeEvidenceTerm(job.company));
+  const titleFound = normalizeEvidenceTerm(job.title).length >= 2 && normalized.includes(normalizeEvidenceTerm(job.title));
+  const companyFound = normalizeEvidenceTerm(job.company).length >= 2 && normalized.includes(normalizeEvidenceTerm(job.company));
   const cityFound = [job.city, expectedCity]
     .map((value) => normalizeEvidenceTerm(normalizeCity(value)))
     .filter(Boolean)
     .some((term) => normalized.includes(term));
   const email = String(job.applicationEmail || "").trim().toLowerCase();
-  const emailFound = !!email && page.text.toLowerCase().includes(email);
-  const emailIndex = email ? page.text.toLowerCase().indexOf(email) : -1;
-  const emailContext = emailIndex >= 0 ? page.text.slice(Math.max(0, emailIndex - 260), emailIndex + email.length + 260) : "";
-  const recruitmentContext = /招聘|应聘|简历|投递|人才|recruit|career|vacanc|\bjob\b|apply|application/i.test(emailContext);
-  const verified = sameCity(job.city, expectedCity) && titleFound && companyFound && cityFound && (!email || (emailFound && recruitmentContext));
+  const emailFound = !!email && (page.text.toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g) || [] as string[]).includes(email);
+  const recruitmentContext = !!email && emailFrom(page.text) === email;
+  const verified = sameCity(job.city, expectedCity) && titleFound && companyFound && cityFound;
   return {
     status: verified ? "verified" : "unverified",
     checkedAt: new Date().toISOString(),
     url: page.url,
     httpStatus: page.status,
-    emailFound,
+    emailFound: emailFound && recruitmentContext,
     titleFound,
     companyFound,
     cityFound,
-    excerpt: emailFound ? excerptNear(page.text, email) : undefined,
+    excerpt: emailFound && recruitmentContext ? excerptNear(page.text, email) : undefined,
     reason: verified ? undefined : "公开页面未能同时确认岗位、公司、城市及招聘渠道",
   } satisfies Record<string, unknown>;
 }
@@ -197,11 +169,8 @@ export function citedHostsFromResponse(payload: unknown) {
       const action = item.action || {};
       addCitedUrl(hosts, action.url);
       for (const result of Array.isArray(action.results) ? action.results : []) addCitedUrl(hosts, result?.url);
-      const queryText = [action.query, ...(Array.isArray(action.queries) ? action.queries : [])].filter((value) => typeof value === "string").join(" ");
-      for (const match of queryText.matchAll(/(?:^|\s)site:([^\s]+)/gi)) {
-        const host = match[1].replace(/^\*\./, "").replace(/[),.;]+$/, "").toLowerCase();
-        if (host && !host.includes("*") && host.includes(".")) hosts.add(host.replace(/^www\./, ""));
-      }
+      // A search operator is a request, not a citation.
+      for (const source of Array.isArray(action.sources) ? action.sources : []) addCitedUrl(hosts, source?.url);
     }
   }
   return hosts;
@@ -286,11 +255,12 @@ export async function collectWebSearchPlan(
         ? { reasoning: { effort: process.env.JOBPILOT_MODEL_REASONING === "light" ? "low" : process.env.JOBPILOT_MODEL_REASONING } }
         : {}),
     }),
+    redirect: "error",
     signal: AbortSignal.timeout(options.requestTimeoutMs),
     cache: "no-store",
   });
   if (!response.ok) throw new Error(`后台联网采集返回 HTTP ${response.status}`);
-  const payload = await response.json();
+  const payload = JSON.parse(await readText(response, 2 * 1024 * 1024));
   let citedHosts: Set<string>;
   let texts: string[];
   if (gemini) {
@@ -329,13 +299,14 @@ export async function collectWebSearchPlan(
     if (!result.success) continue;
     const job = result.data;
     if (!sameCity(job.city, plan.city)) continue;
-    if (!(await publicUrl(job.applicationUrl))) continue;
+    job.applicationUrl = job.sourceUrl;
     const evidence = await verifyWebJob(job, plan.city, citedHosts, fetchImpl, options.requestTimeoutMs);
     if (!evidence || evidence.status !== "verified") continue;
     items.push({
       ...job,
-      externalId: job.sourceUrl,
-      sourceName: job.sourceName,
+      applicationEmail: evidence.emailFound ? job.applicationEmail : null,
+      externalId: [job.title, job.company, job.city, job.sourceUrl].join("|"),
+      sourceName: hostOf(job.sourceUrl),
       sourceVerified: true,
       sourceEvidence: { kind: "web_search_catalog", ...evidence, planId: plan.id },
     });

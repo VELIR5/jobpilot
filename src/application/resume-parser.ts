@@ -1,3 +1,4 @@
+import { vocabulary } from "@/domain/insights";
 import mammoth from "mammoth";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
@@ -45,7 +46,7 @@ export function structureResume(text: string) {
     "MySQL", "PostgreSQL", "MongoDB", "Redis", "Kafka", "RabbitMQ", "Elasticsearch", "SQL",
     "Docker", "Kubernetes", "K8s", "Linux", "Nginx", "gRPC", "RESTful", "微服务", "云原生", "Git",
   ];
-  const skills = SKILL_LIST.filter((skill) => {
+  const skills = [...new Set([...SKILL_LIST, ...vocabulary])].filter((skill) => {
     // Latin skills use word boundaries so "Java" ≠ "JavaScript", "Go" ≠ "google", "SQL" ≠ "MySQL".
     if (/[a-zA-Z]/.test(skill[0])) {
       const esc = skill.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -71,11 +72,11 @@ export function structureResume(text: string) {
     email: first(normalized, /([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})/),
     phone,
     city: first(normalized, /(?:现居|所在城市|城市|City)\s*[:：]?\s*([^\s,，;；]{2,12})/i),
-    education: /硕士|研究生|master/i.test(normalized) ? "硕士" : /博士|PhD/i.test(normalized) ? "博士" : /本科|学士|bachelor/i.test(normalized) ? "本科" : "",
+    education: /博士|PhD/i.test(normalized) ? "博士" : /硕士|研究生|master/i.test(normalized) ? "硕士" : /本科|学士|bachelor/i.test(normalized) ? "本科" : "",
     school: first(normalized, /([一-龥]{2,20}(?:大学|学院))/),
     major: educationLineMajor || first(normalized, /(?:专业|Major)\s*[:：]?\s*([^\n,，;；]{2,30})/i),
     graduationYear: year ? Number(year) : undefined,
     skills,
-    summary: normalized.trim().slice(0, 500),
+    summary: normalized.trim().slice(0, 6000),
   };
 }

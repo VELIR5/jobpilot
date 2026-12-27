@@ -1,10 +1,15 @@
 # Changelog
 
-All notable changes to JobPilot are documented here. This project follows a
-small, human-readable changelog rather than claiming formal release semantics
-before a tagged release exists.
+## [0.2.0] — Personal job search workspace
 
-## [Unreleased]
+- Added a public browser-only comparison, candidate dashboard, web and WeChat opportunity tracking, stage history, notes and calendar export.
+- Replaced direct email entry with mailbox verification and expiring, revocable sessions. Old sessions and legacy links require fresh verification. Rotate the shared site gate before upgrading.
+- Added privacy controls, structured export, account deletion, owner diagnostics and optional one-time Alipay checkout. Sales stay off by default.
+- Improved ranking, source checks, conditional feed requests, city coverage, matching history, send quotas, mail previews and safeguards for changed postings.
+- Added an Ashby adapter for authorized boards, deployment preflight, a Docker recipe and independent release status reporting.
+- Update the web app and mini-program together. See [migration and launch](docs/LAUNCH.md) for configuration and provider acceptance.
+
+### Earlier changes since 0.1.0
 
 - Added bilingual public-project documentation and repository governance files.
 - Added CI validation for TypeScript, tests, production builds, and mini-program

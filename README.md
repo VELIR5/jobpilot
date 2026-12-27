@@ -6,49 +6,23 @@
 
 [简体中文](README.zh-CN.md) · [Live demo](https://job.vcrelay.com) · [Issues](https://github.com/VELIR5/jobpilot/issues)
 
-JobPilot is a resume-aware job matching and application assistant. It helps a
-candidate parse a resume, describe job preferences, search for real vacancies,
-review matching evidence, and prepare or submit an application after explicit
-confirmation.
+JobPilot is a Chinese-language job search workspace for individual candidates. Track opportunities, compare postings with a confirmed resume, review recipients, and plan follow-ups across the web and WeChat clients.
 
-The repository contains a Next.js web application and a native WeChat
-mini-program client. Both clients use the same server-side domain and API
-contracts.
+[Releases](https://github.com/VELIR5/jobpilot/releases) · [Launch guide](docs/LAUNCH.md) · [Product research](docs/MARKET.md) · [Changelog](CHANGELOG.md)
 
-> The live demo is a deployment endpoint, not an availability or delivery
-> guarantee. Job data, source records, and email delivery must be independently
-> reviewed by the user.
+![JobPilot welcome screen](data/screenshots/workspace-web.png)
 
-## Try JobPilot
+## Version 0.2.0
 
-Open the public web application:
+- Try a browser-only keyword comparison on `/welcome`. No account or file upload is needed.
+- Verify mailbox ownership with a one-time code or Google OAuth. Sessions are revocable and expire after seven days.
+- Save jobs without uploading a resume, record stages and notes, and export calendar entries.
+- Confirm PDF, DOCX or TXT resume details before matching. Choose between unseen jobs and a fresh ranking that includes previously viewed opportunities.
+- Check application details and preview outgoing mail. WeChat can queue reviewed tasks. Only the web interface offers the send action.
+- Export structured personal data, revoke sessions and delete an account. First-time WeChat linking requires a five-minute code from the web profile.
+- Optional Alipay payments unlock a 30-day preparation pass. Sales are off by default and self-hosted mode includes these tools.
 
-**[https://job.vcrelay.com](https://job.vcrelay.com)**
-
-Sign in with your email, upload a resume, set your job preferences, and review
-matched vacancies before deciding whether to apply.
-
-The shared gate and direct email entry are intended for trusted users. They do not verify mailbox ownership.
-For first-time WeChat linking, generate a single-use code under 我的 in the web app and enter it within five minutes.
-Update the mini-program alongside the API. Refresh older browser tabs before confirming applications.
-The mini-program queues reviewed tasks. Continue sending or applying manually in the web application.
-
-## What it does
-
-- Email-based access with signed HttpOnly browser sessions.
-- Resume upload and deterministic PDF/DOCX text extraction with confirmation.
-- Preference capture for target city, role family, industry, and work mode.
-- A scheduled job catalog fed by configured public ATS, JSON, RSS, or Atom
-  sources, with deterministic normalization, expiry, deduplication, and local
-  filtering.
-- An optional background web collector can broaden the catalog with generic
-  city and role searches; it never sends a user's resume to the collector.
-- Explicit separation between email-eligible vacancies and official manual
-  application channels.
-- Application tasks, idempotency, status history, and user-scoped records.
-- Optional Google OAuth and central platform email relay through Resend.
-- Native WeChat mini-program pages for login, resume, preferences, matches, and
-  application history.
+The hosted service may run an earlier build. Check `npm run release:status` separately. Review [deployment requirements](docs/LAUNCH.md) before switching authentication or enabling sales.
 
 ## Safety boundaries
 
@@ -69,22 +43,23 @@ JobPilot deliberately favors an honest incomplete result over a fabricated one.
 
 ## Requirements
 
-- Node.js 22.5 or newer. Node 22 is required for the built-in SQLite runtime.
+- Node.js 22.16 or newer. Node 22 is required for the built-in SQLite runtime.
 - npm with network access to install the locked dependencies.
-- For a self-hosted deployment, at least one public job feed configured by the
+- For recommendations, at least one authorized job feed configured by the
   administrator in `config/job-feeds.json`, or an explicitly configured
   background web collector.
 - Google Cloud OAuth credentials only if Google login is enabled.
 - WeChat mini-program credentials only if the mini-program login exchange is
   enabled.
-- Resend sender credentials only if central email relay is enabled.
+- Resend credentials for email verification and central delivery. Configure at least one login provider.
 
 ## Local development
 
 ```powershell
 npm ci
-Copy-Item .env.example .env
-# Fill the required values in .env using your own local secrets.
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# Set the login provider, site access mode, public origin and session secret.
+npm run preflight
 npm run db:push
 npm run dev
 ```
@@ -96,9 +71,9 @@ For a self-hosted deployment, the catalog scheduler uses:
 
 | Variable | Purpose |
 | --- | --- |
-| `JOBPILOT_SESSION_SECRET` | Signs browser and Bearer sessions. Use a long random value. |
+| `JOBPILOT_SESSION_SECRET` | Protects session digests and encrypted grants. Keep this stable. |
 | `JOBPILOT_ACCESS_PASSWORD_HASH` | Shared gate password hash for the sign-in page. |
-| `JOBPILOT_INVITE_PASSWORD_HASH` | Invitation hash used for account registration. |
+| `JOBPILOT_PUBLIC_SIGNUP` | Set to 1 to skip the site gate. Identity verification remains required. |
 | `JOBPILOT_CATALOG_REFRESH_MINUTES` | Background refresh interval; defaults to 60 minutes. |
 | `JOBPILOT_CATALOG_STALE_HOURS` | How long an unseen vacancy remains searchable; defaults to 48 hours. |
 | `JOBPILOT_CATALOG_MAX_ACTIVE_JOBS` | Active catalog size limit; defaults to 5,000. |
