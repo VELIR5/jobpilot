@@ -1,3 +1,4 @@
+import { services } from "@/domain/controls";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { buildJobFingerprint } from "@/domain/job-identity";
@@ -22,6 +23,7 @@ function addHistory(taskId: string, status: string, reason: string) {
 }
 
 export const POST = authenticated(async (req, user) => {
+  if (!services().delivery) return Response.json({ error: "本站未启用邮件投递" }, { status: 403 });
   let body: any;
   try {
     body = await req.json();

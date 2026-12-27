@@ -1,3 +1,4 @@
+import { applicationChannel, services } from "@/domain/controls";
 import { confirmationId } from "@/application/confirmation";
 import { all, one } from "@/infrastructure/db";
 import { requireUser } from "@/infrastructure/auth";
@@ -48,20 +49,21 @@ export async function GET(request: Request) {
       "SELECT * FROM preferences WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1",
       user.id,
     );
-    const run = one<any>(
+    const features = services();
+    const run = features.catalog ? one<any>(
       "SELECT * FROM match_runs WHERE userId=? ORDER BY createdAt DESC, rowid DESC LIMIT 1",
       user.id,
-    );
+    ) : null;
     if (run) {
       run.results = run.consumedAt || (run.resumeVersionId && run.resumeVersionId !== resume?.currentVersionId) || (run.preferenceId && run.preferenceId !== preference?.id)
         ? []
         : all<any>(
-            `SELECT r.*,j.title,j.company,j.city,j.education,j.graduationYear,j.workMode,j.industry,j.description,j.applicationType,j.applicationUrl,j.applicationEmail,j.sourceEvidenceJson,j.sourceVerifiedAt,j.publishedAt,j.expiresAt,j.firstSeenAt,j.lastSeenAt,s.name sourceName,s.url sourceUrl,s.sourceType,s.verified sourceVerified FROM match_results r JOIN jobs j ON j.id=r.jobId JOIN sources s ON s.id=j.sourceId WHERE r.runId=? AND s.sourceType='catalog_feed' AND j.catalogState='active' AND EXISTS (SELECT 1 FROM catalog_sources cs WHERE cs.id=j.catalogSourceKey AND cs.enabled=1) AND j.lastSeenAt>=? AND (j.expiresAt IS NULL OR j.expiresAt>?) ORDER BY r.score DESC LIMIT ?`,
+            `SELECT r.*,j.catalogSourceKey,j.title,j.company,j.city,j.education,j.graduationYear,j.workMode,j.industry,j.description,j.applicationType,j.applicationUrl,j.applicationEmail,j.sourceEvidenceJson,j.sourceVerifiedAt,j.publishedAt,j.expiresAt,j.firstSeenAt,j.lastSeenAt,s.name sourceName,s.url sourceUrl,s.sourceType,s.verified sourceVerified FROM match_results r JOIN jobs j ON j.id=r.jobId JOIN sources s ON s.id=j.sourceId WHERE r.runId=? AND s.sourceType='catalog_feed' AND j.catalogState='active' AND NOT EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=j.id) AND EXISTS (SELECT 1 FROM catalog_sources cs WHERE cs.id=j.catalogSourceKey AND cs.enabled=1) AND j.lastSeenAt>=? AND (j.expiresAt IS NULL OR j.expiresAt>?) ORDER BY r.score DESC LIMIT ?`,
             run.id,
             catalogCutoff,
             catalogNow,
             matchLimit,
-          ).map((r) => ({
+          ).map(row => applicationChannel(row)).map((r) => ({
             id: r.id, jobId: r.jobId, runId: r.runId, score: r.score,
             reasonsJson: r.reasonsJson, mismatchJson: r.mismatchJson, unknownJson: r.unknownJson, risksJson: r.risksJson,
             confirmationId: confirmationId(r),
@@ -106,7 +108,7 @@ export async function GET(request: Request) {
       `SELECT t.id,t.status,t.jobId,t.createdAt,t.updatedAt,t.submittedAt,t.attempts,t.adapter,t.errorCode,t.errorSummary,
        t.recipientEmail,t.manualRecipientEmail,t.providerReference,t.resumeVersionId,res.fileName resumeName,
        COALESCE(t.reviewedTitle,j.title) jobTitle,COALESCE(t.reviewedCompany,j.company) company,
-       j.applicationUrl,j.applicationType,COALESCE(t.sourceEvidenceJson,j.sourceEvidenceJson) evidenceJson,j.sourceVerifiedAt,s.verified sourceVerified
+       CASE WHEN EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=j.id) THEN NULL ELSE j.applicationUrl END applicationUrl,CASE WHEN t.adapter='manual' THEN 'official_apply' ELSE j.applicationType END applicationType,COALESCE(t.sourceEvidenceJson,j.sourceEvidenceJson) evidenceJson,j.sourceVerifiedAt,s.verified sourceVerified
        FROM application_tasks t
        JOIN jobs j ON j.id=t.jobId
        LEFT JOIN sources s ON s.id=j.sourceId
@@ -116,6 +118,7 @@ export async function GET(request: Request) {
       user.id,
     ).map(({ evidenceJson, ...t }) => ({
       ...t,
+      applicationUrl: features.catalog ? t.applicationUrl : null,
       sourceVerified: !!t.sourceVerified,
       sourceEvidence: parseStoredJson(evidenceJson),
       sourceVerifiedAt: t.sourceVerifiedAt || null,
@@ -125,7 +128,7 @@ export async function GET(request: Request) {
       "SELECT value FROM user_settings WHERE userId=? AND key='authProvider'",
       user.id,
     )?.value;
-    const sender = getEmailSender(user);
+    const sender = features.delivery ? getEmailSender(user) : { config: null, error: "本站未启用邮件投递" };
     return Response.json({
       user,
       resume,
@@ -138,7 +141,8 @@ export async function GET(request: Request) {
         ready: !!sender.config,
         error: sender.config ? null : sender.error || "发信服务暂不可用",
       },
-      catalog: { ...getCatalogStatus(), lastError: null },
+      services: features,
+      catalog: features.catalog ? { ...getCatalogStatus(), lastError: null } : { configured: false, freshJobCount: 0 },
       operatorAccess: user.role === "owner" && user.email === process.env.JOBPILOT_OWNER_EMAIL?.trim().toLowerCase(),
       wechatConfigured: !!(process.env.WECHAT_MINIAPP_APP_ID && process.env.WECHAT_MINIAPP_APP_SECRET),
     }, { headers: { "Cache-Control": "private, no-store" } });

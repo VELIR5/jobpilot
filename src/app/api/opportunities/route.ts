@@ -1,3 +1,4 @@
+import { services } from "@/domain/controls";
 import { z } from "zod";
 import { entry } from "@/domain/entry";
 import { type Stage } from "@/domain/opportunities";
@@ -25,11 +26,12 @@ export const POST = authenticated(async (request, user) => {
       return problem("已达到 3000 条记录上限，请先整理旧记录", 409);
     if ("taskId" in value || "resultId" in value) {
       const task = "taskId" in value;
+      if (!task && !services().catalog) return problem("本站未启用岗位匹配", 403);
       const job = task
         ? one(`SELECT j.*,t.status,t.reviewedTitle,t.reviewedCompany FROM application_tasks t JOIN jobs j ON j.id=t.jobId WHERE t.id=? AND t.userId=?`, value.taskId, user.id)
         : one(`SELECT j.* FROM match_results r JOIN match_runs m ON m.id=r.runId JOIN jobs j ON j.id=r.jobId
                WHERE r.id=? AND m.userId=?`, value.resultId, user.id);
-      if (!job) return problem("未找到岗位", 404);
+      if (!job || one("SELECT 1 FROM hidden_jobs WHERE jobId=?", job.id)) return problem("未找到岗位", 404);
       const existing = one<{ id: string }>("SELECT id FROM opportunities WHERE userId=? AND jobId=?", user.id, job.id);
       if (existing) return json({ id: existing.id, existing: true });
       const stage: Stage = job.status === "SUCCESS" ? "applied" : "saved";

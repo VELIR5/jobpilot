@@ -1,3 +1,4 @@
+import { services } from "@/domain/controls";
 import { randomBytes } from "node:crypto";
 
 // Gmail send-only + identity. gmail.send is the narrowest scope that lets us send on the user's behalf;
@@ -21,9 +22,9 @@ export function buildAuthUrl(params: { clientId: string; redirectUri: string; st
   url.searchParams.set("client_id", params.clientId);
   url.searchParams.set("redirect_uri", params.redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", GOOGLE_SCOPES);
-  url.searchParams.set("access_type", "offline"); // ask for a refresh token
-  url.searchParams.set("prompt", "consent"); // force refresh_token issuance on re-connect
+  url.searchParams.set("scope", services().delivery ? GOOGLE_SCOPES : "openid email");
+  if (services().delivery) url.searchParams.set("access_type", "offline"); // ask for a refresh token
+  url.searchParams.set("prompt", services().delivery ? "consent" : "select_account"); // force refresh_token issuance on re-connect
   url.searchParams.set("state", params.state);
   return url.toString();
 }

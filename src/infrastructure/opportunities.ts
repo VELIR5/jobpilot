@@ -3,13 +3,15 @@ import type { Opportunity, Stage, StageEvent } from "@/domain/opportunities";
 
 export function listOpportunities(userId: string) {
   return all<Omit<Opportunity, "description">>(
-    `SELECT id,jobId,title,company,city,salary,url,stage,notes,nextAction,dueDate,createdAt,updatedAt,revision
+    `SELECT id,jobId,title,company,city,salary,CASE WHEN EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=opportunities.jobId) THEN '' ELSE url END url,stage,notes,nextAction,dueDate,createdAt,updatedAt,revision
      FROM opportunities WHERE userId=? ORDER BY updatedAt DESC, rowid DESC`, userId,
   );
 }
 
 export function getOpportunity(userId: string, itemId: string) {
-  return one<Opportunity>("SELECT * FROM opportunities WHERE id=? AND userId=?", itemId, userId);
+  const item = one<Opportunity>("SELECT * FROM opportunities WHERE id=? AND userId=?", itemId, userId);
+  if (item?.jobId && one("SELECT 1 FROM hidden_jobs WHERE jobId=?", item.jobId)) item.url = "";
+  return item;
 }
 
 export function history(userId: string, itemId: string) {

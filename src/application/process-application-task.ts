@@ -1,3 +1,4 @@
+import { allowedMailHost, services } from "@/domain/controls";
 import { z } from "zod";
 import { catalogSettings, freshnessCutoff } from "@/domain/job-catalog";
 import { createHash } from "node:crypto";
@@ -66,6 +67,8 @@ function finishTask(
 }
 
 export async function processApplicationTask(user: User, taskId: string): Promise<ProcessApplicationResult> {
+  if (!services().delivery)
+    return { ok: false, status: "WAITING", error: "本站未启用邮件投递", httpStatus: 403 };
   const claimed = transaction(() => {
     const startedAt = now();
     const requestedLimit = Number(process.env.JOBPILOT_DAILY_EMAIL_LIMIT || 30);
@@ -111,7 +114,7 @@ export async function processApplicationTask(user: User, taskId: string): Promis
     const task = one<any>("SELECT * FROM application_tasks WHERE id=? AND userId=?", taskId, user.id);
     const job = task
       ? one<any>(
-          "SELECT j.title,j.company,j.applicationType,j.applicationEmail,j.sourceEvidenceJson,s.verified sourceVerified,s.sourceType,j.expiresAt,j.lastSeenAt,j.catalogState,EXISTS(SELECT 1 FROM catalog_sources cs WHERE cs.id=j.catalogSourceKey AND cs.enabled=1) sourceEnabled FROM jobs j JOIN sources s ON s.id=j.sourceId WHERE j.id=?",
+          "SELECT j.title,j.company,j.applicationType,j.applicationEmail,j.sourceEvidenceJson,s.verified sourceVerified,s.sourceType,s.url sourceUrl,j.catalogSourceKey,EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=j.id) hidden,j.expiresAt,j.lastSeenAt,j.catalogState,EXISTS(SELECT 1 FROM catalog_sources cs WHERE cs.id=j.catalogSourceKey AND cs.enabled=1) sourceEnabled FROM jobs j JOIN sources s ON s.id=j.sourceId WHERE j.id=?",
           task.jobId,
         )
       : null;
@@ -129,7 +132,7 @@ export async function processApplicationTask(user: User, taskId: string): Promis
     const userConfirmedRecipient = isEmail(manualRecipient);
     if (!userConfirmedRecipient && job.sourceType === "catalog_feed") {
       const at = new Date();
-      if (!job.sourceEnabled || job.catalogState !== "active" || !job.lastSeenAt ||
+      if (!services().catalog || (job.catalogSourceKey?.startsWith("catalog-web-") && !allowedMailHost(job.sourceUrl)) || job.hidden || !job.sourceEnabled || job.catalogState !== "active" || !job.lastSeenAt ||
           job.lastSeenAt < freshnessCutoff(at, catalogSettings().staleAfterHours) ||
           (job.expiresAt && job.expiresAt <= at.toISOString()))
         return finishTask(user.id, taskId, "FAILED", "岗位已过期或来源已停用，已停止发送", "JOB_UNAVAILABLE");

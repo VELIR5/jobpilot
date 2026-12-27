@@ -1,3 +1,4 @@
+import { services } from "@/domain/controls";
 import { ArrowRight, Bookmark, CalendarClock, ListChecks, Send, ShieldCheck } from "lucide-react";
 import { SiteFooter, SiteHeader } from "@/components/Brand";
 import { LocalDemo } from "@/components/LocalDemo";
@@ -6,6 +7,7 @@ import { operator } from "@/infrastructure/plans";
 export const dynamic = "force-dynamic";
 
 export default function Welcome() {
+  const features = services();
   return <div className="jp-public"><SiteHeader/>
     <main>
       <section className="jp-hero">
@@ -15,7 +17,7 @@ export default function Welcome() {
           <p>收好感兴趣的职位，对照简历找到差距，安排投递和面试。打开 JobPilot，就知道今天该跟进什么。</p>
           <div className="jp-actions"><a className="jp-btn" href="/invite">开始整理求职 <ArrowRight size={18}/></a>
             <a className="jp-outline" href="#try">先体验岗位分析</a></div>
-          <small><ShieldCheck size={16}/> 投递前逐项确认，简历不会自动公开</small>
+          <small><ShieldCheck size={16}/> {features.delivery ? "投递前逐项确认，简历不会自动公开" : "个人看板默认私密，简历不会自动公开"}</small>
         </div>
         <div className="jp-flight" aria-label="跟进清单示意">
           <svg className="jp-route" viewBox="0 0 520 440" aria-hidden="true">
@@ -31,8 +33,8 @@ export default function Welcome() {
         </div>
       </section>
       <div className="jp-features">
-        <article><Bookmark/><h2>找到职位，随时保存</h2><p>手动添加看到的机会，或从岗位库收藏。职位换一批，笔记依然保留。</p></article>
-        <article><Send/><h2>投给谁，由你决定</h2><p>查看岗位来源与收件方式。确认简历版本后再投递，也可以走官方申请入口。</p></article>
+        <article><Bookmark/><h2>找到职位，随时保存</h2><p>{features.catalog ? "手动添加看到的机会，或从岗位库收藏。职位换一批，笔记依然保留。" : "记下职位链接、工作地点和薪资范围。打开看板，就能继续上次的准备。"}</p></article>
+        <article><Send/><h2>{features.delivery ? "投给谁，由你决定" : "按岗位准备面试"}</h2><p>{features.delivery ? "核对收件人和简历版本后，再确认发送邮件。" : "对照你保存的职位要求，找到简历中可以补充的项目和经历。"}</p></article>
         <article><CalendarClock/><h2>从初筛跟到录用</h2><p>把下次联系、面试和答复日期放进看板。阶段变化有记录，复盘时有据可查。</p></article>
       </div>
       <LocalDemo/>

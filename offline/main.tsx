@@ -130,7 +130,7 @@ function Offline() {
     </> : <>
       <Tracker key={path + revision} go={go} search={path.includes("?") ? path.slice(path.indexOf("?")) : ""}/>
       <footer className="jp-footer">
-        <span>JobPilot 0.2.0 · 离线版</span>
+        <span>JobPilot 0.2.1 · 离线版</span>
         <button onClick={() => {
           const value = temporary ? JSON.stringify(memory) : localStorage.getItem(KEY) || JSON.stringify(memory);
           download("JobPilot-backup.json", value, "application/json;charset=utf-8");

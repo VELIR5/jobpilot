@@ -1,3 +1,4 @@
+import { services } from "@/domain/controls";
 import { PublicPage } from "@/components/PublicPage";
 import { offer } from "@/infrastructure/plans";
 import { Check } from "lucide-react";
@@ -9,7 +10,7 @@ export default function Plans() {
     <p>先用免费工具安排求职，再决定是否需要更细的准备材料。</p>
     <div className="jp-columns">
       <section className="jp-box"><h2>基础版</h2><h3>免费</h3>
-        {["职位收藏与跟进看板", "简历与岗位关键词对照", "日历提醒与个人数据导出", "核对岗位来源与投递记录"].map(s => <p key={s}><Check size={16}/> {s}</p>)}
+        {["职位收藏与跟进看板", "简历与岗位关键词对照", "日历提醒与个人数据导出", services().catalog ? "核对岗位来源与投递记录" : "私人笔记与阶段历史"].map(s => <p key={s}><Check size={16}/> {s}</p>)}
         <a href="/invite" className="jp-outline">进入工作台</a>
       </section>
       <section className="jp-box jp-plus"><h2>JobPilot Pro</h2>

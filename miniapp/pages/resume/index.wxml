@@ -14,6 +14,6 @@
     <button wx:if="{{resumeId}}" class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="confirm">确认简历信息</button>
     <text wx:if="{{error}}" class="error">{{error}}</text>
     <text wx:if="{{success}}" class="success">{{success}}</text>
-    <button wx:if="{{success}}" class="primary" bindtap="preferences">设置求职偏好</button>
+    <button wx:if="{{success}}" class="primary" bindtap="preferences">{{catalog ? '设置求职偏好' : '打开看板'}}</button>
   </view>
 </view>

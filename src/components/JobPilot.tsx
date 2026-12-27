@@ -1,5 +1,6 @@
 "use client";
 import { Dashboard, OpportunityEditor, SaveToBoard, Tracker } from "./Tracker";
+import { Report } from "./Report";
 import { Operations } from "./Operations";
 import { AccountTools, Billing } from "./Account";
 import { Brand } from "./Brand";
@@ -188,6 +189,8 @@ export default function JobPilot() {
     view = <ImprovedResumeUpload go={go} reload={reload} />;
   else if (currentPath === "/onboarding/confirm")
     view = <ResumeConfirm state={state} go={go} reload={reload} />;
+  else if (currentPath === "/onboarding/preferences" && !state.services.catalog)
+    view = <Empty title="本站未开放岗位匹配" action="打开看板" onClick={() => go("/tracker")}/>;
   else if (currentPath === "/onboarding/preferences")
     view = (
       <Preferences
@@ -196,6 +199,7 @@ export default function JobPilot() {
         startSearch={(preference) => {
           setState((current: State) => ({ ...current, preference, run: null }));
           if (!state.resume?.confirmed) { go(state.resume ? "/onboarding/confirm" : "/onboarding/resume"); return; }
+          if (!state.services?.catalog) { go("/tracker"); return; }
           setStartMatchSearch(true);
           go("/matches");
         }}
@@ -205,6 +209,8 @@ export default function JobPilot() {
     view = <Tracker go={go} search={routeSearch} key={routeSearch}/>;
   else if (currentPath.startsWith("/tracker/"))
     view = <OpportunityEditor id={currentPath.split("/").pop()!} key={currentPath} resumeReady={!!state.resume?.confirmed} go={go} search={routeSearch}/>;
+  else if (currentPath.startsWith("/matches") && !state.services?.catalog)
+    view = <Empty title="本站未开放岗位推荐" text="可将你找到的职位添加到看板，对照简历并跟进。" action="添加职位" onClick={() => go("/tracker/new")}/>;
   else if (currentPath === "/matches")
     view = (
       <Matches
@@ -220,6 +226,7 @@ export default function JobPilot() {
   else if (currentPath.startsWith("/matches/"))
     view = (
       <MatchDetail
+        reload={reload}
         state={state}
         id={currentPath.split("/").pop()!}
         go={go}
@@ -242,20 +249,21 @@ export default function JobPilot() {
         <a href="/plans">功能与价格</a>
         <button type="button" onClick={() => go("/profile")} aria-label="账户设置"><User size={17}/>{state.user.email.split("@")[0].slice(0, 15)}</button>
       </div></header>
-      {onboarding && <Progress path={currentPath} />}
+      {onboarding && <Progress path={currentPath} catalog={state.services.catalog} />}
       <main>{view}</main>
-      {!onboarding && <Nav path={currentPath} go={go} />}
+      {!onboarding && <Nav path={currentPath} go={go} catalog={state.services?.catalog} delivery={state.services?.delivery || state.tasks.length > 0} />}
     </div>
   );
 }
-function Progress({ path }: { path: string }) {
-  const step = path.includes("resume") ? 1 : path.includes("confirm") ? 2 : 3;
+function Progress({ path, catalog }: { path: string; catalog: boolean }) {
+  const total = catalog ? 3 : 2;
+  const step = path.includes("resume") ? 1 : path.includes("confirm") ? 2 : total;
   return (
     <header className="progress">
-      <b>简历与匹配</b>
-      <span>第 {step} 步，共 3 步</span>
+      <b>{catalog ? "简历与匹配" : "简历管理"}</b>
+      <span>第 {step} 步，共 {total} 步</span>
       <div>
-        <i style={{ width: `${(step / 3) * 100}%` }} />
+        <i style={{ width: `${(step / total) * 100}%` }} />
       </div>
     </header>
   );
@@ -281,7 +289,7 @@ function ResumeConfirm({ state, go, reload }: { state: State; go: any; reload: a
       <Back onClick={() => go("/onboarding/resume")} />
       <div className="eyebrow">第 2 步</div>
       <h1>确认关键信息</h1>
-      <p className="muted">请核对技能和经历摘要。这里的修改用于匹配和撰写邮件，发送时仍会附上原始简历文件。</p>
+      <p className="muted">请核对技能和经历摘要。修改只用于求职分析和准备材料，不会更改原始附件。</p>
       <form
         className="form-grid"
         onSubmit={async (e) => {
@@ -304,7 +312,7 @@ function ResumeConfirm({ state, go, reload }: { state: State; go: any; reload: a
               body: JSON.stringify({ resumeId: state.resume.id, parsed: obj }),
             });
             await reload();
-            go("/onboarding/preferences");
+            go(state.services?.catalog ? "/onboarding/preferences" : "/tracker");
           } catch (error) {
             setError(visibleError(error));
           } finally {
@@ -711,7 +719,7 @@ function JobRow({
     </article>
   );
 }
-function MatchDetail({ state, id, go, backHref }: { state: State; id: string; go: any; backHref: string }) {
+function MatchDetail({ state, id, go, backHref, reload }: { state: State; id: string; go: any; backHref: string; reload: () => Promise<void> }) {
   const r = state.run?.results?.find((x: any) => x.id === id);
   if (!r)
     return (
@@ -749,6 +757,7 @@ function MatchDetail({ state, id, go, backHref }: { state: State; id: string; go
         <strong className="score large">{r.score}</strong>
       </div>
       <SaveToBoard source={{ resultId: r.id }} go={go}/>
+      <Report key={r.id} resultId={r.id} reload={reload}/>
       <div className="detail-group"><h2>职位描述</h2><p className="jp-description">{r.job.description}</p></div>
       {groups.map(([title, json]) => (
         <div className="detail-group" key={title}>
@@ -953,6 +962,7 @@ function failureHint(t: any): string {
     !t.sourceVerified
   )
     return "该岗位的招聘页面尚未完成独立核验，系统不会自动发送。请查看官方页面后自行决定是否申请。";
+  if (t.status === "NEEDS_USER" && t.adapter === "manual" && !t.applicationUrl) return "申请入口已暂停，请核实最新招聘信息。";
   if (t.status === "NEEDS_USER" && t.adapter === "manual")
     return "该岗位没有公开投递邮箱，点上方「打开官方申请入口」到官网手动投递。";
   return "";
@@ -1087,10 +1097,10 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
   return (
     <section>
       <h1>投递记录</h1>
-      <p className="muted">
-        Gmail 投递会保存在“已发送”中；平台代发成功后，会把完整邮件密送到你的登录邮箱。
-      </p>
-      <details className="usage-detail">
+      {state.services?.delivery ? <p className="muted">
+        Gmail 投递会保存在“已发送”中，平台代发成功后会把完整邮件密送到你的登录邮箱。
+      </p> : <p className="muted">本站未开放邮件投递。既有记录仍可查阅。</p>}
+      {state.services?.delivery && <details className="usage-detail">
         <summary>手动发送简历到指定邮箱</summary>
         <p className="muted">直接把简历发到指定的 HR / 招聘邮箱。企业回复会回到你的登录邮箱；平台代发时，你也会收到密送副本。</p>
         <div className="form-grid">
@@ -1143,7 +1153,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
             />
           )}
         </div>
-      </details>
+      </details>}
       {!state.tasks.length ? (
         <Empty
           title="暂无投递记录"
@@ -1206,7 +1216,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
               )}
               {(["WAITING", "PROCESSING", "FAILED"].includes(t.status) || (t.adapter === "email" && t.status === "NEEDS_USER")) && (
                 <div className="task-actions">
-                  {t.status === "WAITING" && ["email", "mock"].includes(t.adapter) && (
+                  {state.services?.delivery && t.status === "WAITING" && ["email", "mock"].includes(t.adapter) && (
                     <button
                       className="retry"
                       disabled={taskBusy === t.id}
@@ -1218,7 +1228,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
                       </span>
                     </button>
                   )}
-                  {t.adapter === "email" && !["JOB_UNAVAILABLE", "RECIPIENT_CHANGED"].includes(t.errorCode) && ["FAILED", "NEEDS_USER"].includes(t.status) && (
+                  {state.services?.delivery && t.adapter === "email" && !["JOB_UNAVAILABLE", "RECIPIENT_CHANGED"].includes(t.errorCode) && ["FAILED", "NEEDS_USER"].includes(t.status) && (
                     <button
                       className="retry"
                       disabled={taskBusy === t.id}
@@ -1253,16 +1263,16 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
     </section>
   );
 }
-function Nav({ path, go }: { path: string; go: (path: string) => void }) {
+function Nav({ path, go, catalog, delivery }: { path: string; go: (path: string) => void; catalog: boolean; delivery: boolean }) {
   const items = [
     [/^\/$/, "/", Home, "首页"],
     [/^\/matches/, "/matches", Search, "匹配"],
     [/^\/tracker/, "/tracker", Columns3, "看板"],
     [/^\/applications/, "/applications", Send, "投递"],
     [/^\/profile/, "/profile", User, "我的"],
-  ] as any[];
+  ].filter(([, to]) => (to !== "/matches" || catalog) && (to !== "/applications" || delivery || catalog)) as any[];
   return (
-    <nav className="bottom-nav">
+    <nav className="bottom-nav" style={{ gridTemplateColumns: "repeat(" + items.length + ",minmax(0,1fr))" }}>
       {items.map(([re, to, Icon, label]) => (
         <a
           key={to}
@@ -1438,7 +1448,7 @@ function ConnectionSettings({ state, go }: { state: State; go: any }) {
           </p>
         )}
       </div>
-      <div className="detail-group">
+      {state.services?.catalog && <div className="detail-group">
         <h2>岗位库</h2>
         <p className="muted">
           岗位由后台按计划从公开数据源更新；匹配时只读取岗位库，不会临时把你的简历发送给搜索服务。
@@ -1450,8 +1460,8 @@ function ConnectionSettings({ state, go }: { state: State; go: any }) {
         {catalog.lastStatus === "failed" || catalog.lastStatus === "partial" ? (
           <p className="error" role="status">上次岗位库更新未全部完成，系统会继续按计划重试。</p>
         ) : null}
-      </div>
-      <div className="detail-group">
+      </div>}
+      {state.services?.delivery && <div className="detail-group">
         <h2>发信方式</h2>
         {sender.kind === "gmail_api" ? (
           <>
@@ -1480,7 +1490,7 @@ function ConnectionSettings({ state, go }: { state: State; go: any }) {
             )}
           </>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

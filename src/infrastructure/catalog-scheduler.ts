@@ -1,3 +1,4 @@
+import { services } from "@/domain/controls";
 import { catalogSettings } from "@/domain/job-catalog";
 import { getCatalogStatus, refreshJobCatalog } from "@/infrastructure/job-catalog";
 
@@ -26,7 +27,7 @@ async function refreshIfDue() {
 }
 
 export function startCatalogScheduler() {
-  if (process.env.JOBPILOT_CATALOG_SCHEDULER === "0") return;
+  if (!services().catalog || process.env.JOBPILOT_CATALOG_SCHEDULER === "0") return;
   if (process.env.NODE_ENV === "test" || process.env.NEXT_PHASE === "phase-production-build") return;
   if (globalState.jobpilotCatalogScheduler) return;
   const intervalMs = Math.min(60_000, catalogSettings().refreshIntervalMinutes * 60 * 1000);

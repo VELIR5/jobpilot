@@ -14,9 +14,11 @@ JobPilot is a Chinese-language job search workspace for individual candidates. T
 
 ## Standalone download
 
-Open `JobPilot-0.2.0-Offline.html` from [Releases](https://github.com/VELIR5/jobpilot/releases) in a modern browser, or run `npm run build:offline`. The offline tracker stores the board in browser storage where available, with a temporary fallback. Export a JSON backup before moving the file. There is no account sync, job discovery, email or payment in this edition.
+Open `JobPilot-0.2.1-Offline.html` from [Releases](https://github.com/VELIR5/jobpilot/releases) in a modern browser, or run `npm run build:offline`. The offline tracker stores the board in browser storage where available, with a temporary fallback. Export a JSON backup before moving the file. There is no account sync, job discovery, email or payment in this edition.
 
-## Version 0.2.0
+## Version 0.2.1
+
+The example configuration starts in personal workspace mode. Catalog discovery and application delivery have separate opt-in controls. Operators can review reports and suspend a posting. See [launch controls](docs/LAUNCH.md).
 
 - Try a browser-only keyword comparison on `/welcome`. No account or file upload is needed.
 - Verify mailbox ownership with a one-time code or Google OAuth. Sessions are revocable and expire after seven days.

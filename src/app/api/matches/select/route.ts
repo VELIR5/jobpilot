@@ -1,8 +1,10 @@
+import { services } from "@/domain/controls";
 import { MATCH_PAGE_SIZE, normalizeVisibleResultIds } from "@/domain/match-visibility";
 import { authenticated } from "@/infrastructure/api";
 import { all, one, run, transaction } from "@/infrastructure/db";
 
 export const POST = authenticated(async (req, user) => {
+  if (!services().catalog) return Response.json({ error: "本站未启用岗位匹配" }, { status: 403 });
   let body: any;
   try {
     body = await req.json();
@@ -27,7 +29,7 @@ export const POST = authenticated(async (req, user) => {
       return Response.json({ error: "可见岗位范围无效，请刷新页面后重试" }, { status: 400 });
     const placeholders = visibleIds.map(() => "?").join(",");
     const validIds = all<{ id: string }>(
-      `SELECT id FROM match_results WHERE runId=? AND id IN (${placeholders})`,
+      `SELECT id FROM match_results WHERE runId=? AND NOT EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=match_results.jobId) AND id IN (${placeholders})`,
       anchor.runId,
       ...visibleIds,
     );
@@ -36,7 +38,7 @@ export const POST = authenticated(async (req, user) => {
 
     if (typeof body.all === "boolean") {
       run(
-        `UPDATE match_results SET selected=? WHERE runId=? AND id IN (${placeholders})`,
+        `UPDATE match_results SET selected=? WHERE runId=? AND NOT EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=match_results.jobId) AND id IN (${placeholders})`,
         body.all ? 1 : 0,
         anchor.runId,
         ...visibleIds,

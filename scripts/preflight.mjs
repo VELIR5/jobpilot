@@ -42,7 +42,11 @@ try {
   }
 } catch { inspect("Catalog JSON is readable", false); }
 const web = e.JOBPILOT_CATALOG_WEB_SEARCH === "1" && https(e.JOBPILOT_MODEL_BASE_URL) && e.JOBPILOT_MODEL_NAME && e.JOBPILOT_MODEL_API_KEY;
-inspect("Job source or background collector configured", feed || web, production);
+const hosted = e.JOBPILOT_PUBLIC_SIGNUP === "1" || sales;
+const catalog = e.JOBPILOT_ENABLE_CATALOG === "1" || (!hosted && e.JOBPILOT_ENABLE_CATALOG === undefined);
+const delivery = e.JOBPILOT_ENABLE_DELIVERY === "1" || (!hosted && e.JOBPILOT_ENABLE_DELIVERY === undefined);
+console.log("Catalog " + (catalog ? "on" : "off") + ", email applications " + (delivery ? "on" : "off") + ", sales " + (sales ? "on" : "off"));
+if (catalog) inspect("Job source or background collector configured", feed || web, production);
 if (sales) {
   const price = Number(e.JOBPILOT_PRICE_FEN);
   inspect("Positive price in fen", Number.isSafeInteger(price) && price >= 1 && price <= 999900);

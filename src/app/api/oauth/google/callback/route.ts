@@ -1,3 +1,4 @@
+import { services } from "@/domain/controls";
 import { NextRequest, NextResponse } from "next/server";
 import { encryptUserSecret, findOrCreateOAuthUser, sessionCookie } from "@/infrastructure/auth";
 import { now, run } from "@/infrastructure/db";
@@ -27,13 +28,13 @@ export async function GET(request: NextRequest) {
   if (!exchanged.ok) return fail("google_token");
   const email = await emailFromIdToken(exchanged.data.id_token, clientId);
   const refreshToken = exchanged.data.refresh_token;
-  if (!refreshToken || !email) return fail("google_norefresh");
+  if (!email || (services().delivery && !refreshToken)) return fail("google_norefresh");
 
   const userId = findOrCreateOAuthUser(email);
-  encryptUserSecret(userId, "googleRefreshToken", refreshToken);
+  if (services().delivery && refreshToken) encryptUserSecret(userId, "googleRefreshToken", refreshToken);
   const set = (key: string, value: string) =>
     run("INSERT INTO user_settings VALUES(?,?,?,?) ON CONFLICT(userId,key) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt", userId, key, value, now());
-  set("authProvider", "google");
+  if (services().delivery) set("authProvider", "google");
   set("termsAccepted", "v1");
 
   const res = NextResponse.redirect(`${base}/`);

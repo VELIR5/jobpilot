@@ -26,19 +26,24 @@ export function SaveToBoard({ source, go }: { source: { taskId: string } | { res
     {error && <span role="alert" className="error">{error}</span>}</div>;
 }
 
-export function Dashboard({ state, go }: { state: { resume?: { confirmed: boolean; fileName: string }; preference?: { rawText: string }; run?: { results?: unknown[] }; tasks: { status: string }[] }; go: Go }) {
+export function Dashboard({ state, go }: { state: { services: { catalog: boolean; delivery: boolean }; resume?: { confirmed: boolean; fileName: string }; preference?: { rawText: string }; run?: { results?: unknown[] }; tasks: { status: string }[] }; go: Go }) {
   const { data, error, reload } = useResource<Listing>("/api/opportunities");
   const items = data?.items || [];
   const due = reminders(items);
   const waiting = state.tasks.filter(t => ["WAITING", "NEEDS_USER", "FAILED"].includes(t.status)).length;
   const resume = state.resume;
+  const metrics: Array<[string, number | string, string]> = [
+    ["跟进中的职位", data ? items.filter(v => v.stage !== "closed").length : "—", "/tracker"],
+    ["面试中", data ? items.filter(v => v.stage === "interview").length : "—", "/tracker?stage=interview"],
+    state.services.catalog || state.services.delivery || waiting
+      ? ["待处理投递", waiting, "/applications"]
+      : ["到期跟进", data ? due.length : "—", "/tracker?due=1"],
+  ];
   return <section className="jp-dashboard">
     <div className="jp-section-title"><div><div className="jp-kicker">求职概览</div><h1>今天的安排</h1></div>
       <button className="jp-btn" onClick={() => go("/tracker/new")}><Plus size={18}/>添加职位</button></div>
     <div className="jp-metrics">
-      {([["跟进中的职位", data ? items.filter(v => v.stage !== "closed").length : "—", "/tracker"],
-        ["面试中", data ? items.filter(v => v.stage === "interview").length : "—", "/tracker?stage=interview"],
-        ["待处理投递", waiting, "/applications"]] as const).map(([label, count, url]) =>
+      {metrics.map(([label, count, url]) =>
         <button key={label} onClick={() => go(url)}><span>{label}<ChevronRight size={16}/></span><b>{count}</b></button>)}
     </div>
     <div className="jp-dash-grid">
@@ -54,9 +59,9 @@ export function Dashboard({ state, go }: { state: { resume?: { confirmed: boolea
       </div>
       <div className="jp-box"><h2>求职资料</h2>
         <button className="jp-list-row" onClick={() => go(resume ? "/onboarding/confirm" : "/onboarding/resume")}><FileText size={20}/><div><b>{resume ? resume.confirmed ? "核对简历" : "确认简历信息" : "上传简历"}</b><small>{resume?.fileName || "用于岗位匹配与分析"}</small></div><ChevronRight/></button>
-        <button className="jp-list-row" onClick={() => go("/onboarding/preferences")}><ClipboardList size={20}/><div><b>求职偏好</b><small>{state.preference?.rawText || "设置岗位、城市和工作方式"}</small></div><ChevronRight/></button>
-        <button className="jp-btn" onClick={() => go(!resume?.confirmed ? resume ? "/onboarding/confirm" : "/onboarding/resume" : !state.preference ? "/onboarding/preferences" : "/matches")}>
-          {resume?.confirmed ? state.preference ? "查看岗位匹配" : "设置求职偏好" : resume ? "继续确认简历" : "开始简历匹配"} <ArrowRight size={18}/>
+        {state.services.catalog && <button className="jp-list-row" onClick={() => go("/onboarding/preferences")}><ClipboardList size={20}/><div><b>求职偏好</b><small>{state.preference?.rawText || "设置岗位、城市和工作方式"}</small></div><ChevronRight/></button>}
+        <button className="jp-btn" onClick={() => go(!resume?.confirmed ? resume ? "/onboarding/confirm" : "/onboarding/resume" : !state.services.catalog ? "/tracker" : !state.preference ? "/onboarding/preferences" : "/matches")}>
+          {resume?.confirmed ? !state.services.catalog ? "打开看板准备面试" : state.preference ? "查看岗位匹配" : "设置求职偏好" : resume ? "继续确认简历" : state.services.catalog ? "开始简历匹配" : "上传求职简历"} <ArrowRight size={18}/>
         </button>
       </div>
     </div>
