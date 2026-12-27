@@ -1,7 +1,7 @@
 import { confirmationId } from "@/application/confirmation";
 import { submissionEligibility } from "@/domain/application";
 import { MATCH_SELECTION_LIMIT } from "@/domain/match-visibility";
-import { requireUser } from "@/infrastructure/auth";
+import { authenticated } from "@/infrastructure/api";
 import { all, id, now, one, run, transaction } from "@/infrastructure/db";
 import { catalogSettings, freshnessCutoff } from "@/domain/job-catalog";
 
@@ -9,14 +9,13 @@ function addHistory(taskId: string, status: string, reason: string) {
   run("INSERT INTO application_history VALUES(?,?,?,?,?)", id(), taskId, status, reason, now());
 }
 
-export async function POST(request: Request) {
-  const user = await requireUser();
+export const POST = authenticated(async (request, user) => {
   const body = await request.json().catch(() => null);
   if (!Array.isArray(body?.confirmations) || !body.confirmations.length ||
       body.confirmations.length > MATCH_SELECTION_LIMIT || typeof body.resumeVersionId !== "string")
     return Response.json({ error: "请刷新页面并重新核对投递清单" }, { status: 400 });
   return transaction(() => createTasks(user, body));
-}
+});
 
 function createTasks(user: { id: string }, body: { confirmations: string[]; resumeVersionId: string }) {
   const catalogCutoff = freshnessCutoff(new Date(), catalogSettings().staleAfterHours);
@@ -35,6 +34,10 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
     return Response.json({ error: "简历已更新，请重新匹配后再投递" }, { status: 409 });
   if (latest.consumedAt)
     return Response.json({ error: "本轮岗位已经完成确认，请刷新搜索下一批岗位" }, { status: 409 });
+
+  if (one(`SELECT m.id FROM match_runs m WHERE m.id=? AND m.preferenceId<>(
+    SELECT id FROM preferences WHERE userId=? ORDER BY updatedAt DESC,rowid DESC LIMIT 1)`, latest.id, user.id))
+    return Response.json({ error: "求职偏好已更新，请重新匹配" }, { status: 409 });
 
   const results = all<any>(
     `SELECT r.id,r.jobId,j.title,j.company,j.applicationType,j.applicationEmail,j.applicationUrl,j.sourceEvidenceJson,s.verified sourceVerified
@@ -81,11 +84,17 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
       key,
       user.id,
     );
+    if (task?.status === "CANCELLED") {
+      run("UPDATE application_tasks SET status=?,recipientEmail=?,reviewedTitle=?,reviewedCompany=?,sourceEvidenceJson=?,updatedAt=? WHERE id=? AND userId=? AND status='CANCELLED'",
+        gate.status, gate.status === "WAITING" ? item.applicationEmail : null, item.title, item.company, item.sourceEvidenceJson ?? null, now(), task.id, user.id);
+      addHistory(task.id, gate.status, "用户重新确认已取消的岗位");
+      task.status = gate.status;
+    }
     if (!task) {
       const taskId = id();
       const time = now();
       run(
-        "INSERT INTO application_tasks(id,jobId,resumeVersionId,idempotencyKey,status,adapter,errorCode,errorSummary,attempts,createdAt,updatedAt,userId,recipientEmail,sourceEvidenceJson) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO application_tasks(id,jobId,resumeVersionId,idempotencyKey,status,adapter,errorCode,errorSummary,attempts,createdAt,updatedAt,userId,recipientEmail,sourceEvidenceJson,reviewedTitle,reviewedCompany) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         taskId,
         item.jobId,
         resume.currentVersionId,
@@ -104,6 +113,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
         user.id,
         gate.status === "WAITING" ? item.applicationEmail : null,
         item.sourceEvidenceJson ?? null,
+        item.title, item.company,
       );
       addHistory(taskId, gate.status, gate.reason);
       task = { id: taskId, status: gate.status };
@@ -125,8 +135,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
   });
 }
 
-export async function PATCH(req: Request) {
-  const user = await requireUser();
+export const PATCH = authenticated(async (req, user) => {
   let body: any;
   try {
     body = await req.json();
@@ -142,6 +151,8 @@ export async function PATCH(req: Request) {
   if (!task) return Response.json({ error: "任务不存在" }, { status: 404 });
 
   if (action === "retry") {
+    if (task.errorCode === "DELIVERY_UNKNOWN" && body.acknowledgedUnknown !== true)
+      return Response.json({ error: "上次发送状态未知，请检查发件记录并确认后重试" }, { status: 409 });
     if (task.adapter !== "email" || !["FAILED", "NEEDS_USER"].includes(task.status))
       return Response.json({ error: "当前任务状态不能重试" }, { status: 409 });
     const job = one<any>(
@@ -165,10 +176,12 @@ export async function PATCH(req: Request) {
 
     const changed = transaction(() => {
       const result = run(
-        "UPDATE application_tasks SET status='WAITING',errorCode=NULL,errorSummary=NULL,updatedAt=? WHERE id=? AND userId=? AND status IN ('FAILED','NEEDS_USER')",
+        "UPDATE application_tasks SET status='WAITING',errorCode=NULL,errorSummary=NULL,updatedAt=? WHERE id=? AND userId=? AND status=? AND errorCode IS ?",
         now(),
         taskId,
         user.id,
+        task.status,
+        task.errorCode ?? null,
       );
       if (!result.changes) return false;
       addHistory(taskId, "WAITING", "用户请求重试，任务已重新排队");
@@ -197,4 +210,4 @@ export async function PATCH(req: Request) {
   });
   if (!changed) return Response.json({ error: "任务状态已变化，请刷新" }, { status: 409 });
   return Response.json({ ok: true, status: nextStatus });
-}
+});

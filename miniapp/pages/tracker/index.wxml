@@ -1,0 +1,28 @@
+<view class="page">
+  <view class="hero"><text class="eyebrow">JOBPILOT</text><text class="title">{{current ? '编辑职位' : '求职看板'}}</text></view>
+  <view wx:if="{{current}}" class="card">
+    <text class="label">职位</text><input class="input" maxlength="240" data-key="title" bindinput="edit" value="{{current.title}}" />
+    <text class="label">公司</text><input class="input" maxlength="240" data-key="company" bindinput="edit" value="{{current.company}}" />
+    <text class="label">城市</text><input class="input" maxlength="120" data-key="city" bindinput="edit" value="{{current.city}}" />
+    <text class="label">阶段</text><picker class="input" mode="selector" value="{{index}}" range="{{labels}}" bindchange="stage">{{labels[index]}} ▾</picker>
+    <text class="label">下一步</text><input class="input" maxlength="240" data-key="nextAction" bindinput="edit" value="{{current.nextAction}}" />
+    <text class="label">跟进日期</text><picker class="input" mode="date" data-key="dueDate" value="{{current.dueDate}}" bindchange="edit">{{current.dueDate || '选择日期'}} ▾</picker>
+    <button wx:if="{{current.dueDate}}" size="mini" bindtap="clearDate">清除日期</button>
+    <text class="label">笔记</text><textarea class="textarea" maxlength="4000" data-key="notes" bindinput="edit" value="{{current.notes}}" />
+    <text class="label">职位描述</text><textarea class="textarea" maxlength="16000" data-key="description" bindinput="edit" value="{{current.description}}" />
+    <text wx:if="{{error}}" class="error">{{error}}</text>
+    <button class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="save">保存</button>
+    <button disabled="{{busy}}" bindtap="close">返回看板</button>
+  </view>
+  <block wx:else>
+    <input class="input" type="text" placeholder="搜索职位、公司、阶段或下一步" value="{{keyword}}" bindinput="filter" />
+    <button class="primary" disabled="{{busy || loading}}" bindtap="open">添加职位</button>
+    <text wx:if="{{loading}}">加载中…</text>
+    <view wx:elif="{{error}}" class="card"><text class="error">{{error}}</text><button bindtap="load">重试</button></view>
+    <view wx:elif="{{!items.length}}" class="card">暂无记录，可添加职位或从匹配详情收藏。</view>
+    <view wx:for="{{items}}" wx:key="id" class="card" bindtap="open" data-id="{{item.id}}">
+      <text class="tag">{{item.stage}}</text><text class="role">{{item.title}}</text>
+      <text>{{item.company}}</text><text wx:if="{{item.nextAction || item.dueDate}}" class="next">{{item.dueDate || ''}} {{item.nextAction}}</text>
+    </view>
+  </block>
+</view>

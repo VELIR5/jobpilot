@@ -18,8 +18,8 @@ export function buildApplicationEmail(candidate: Candidate, job: { title?: strin
   const phone = String(candidate.phone || "").trim();
   const email = String(candidate.email || "").trim();
   const skills = Array.isArray(candidate.skills) ? (candidate.skills as unknown[]).map((s) => String(s).trim()).filter(Boolean) : [];
-  const title = String(job.title || "").trim();
-  const company = String(job.company || "").trim();
+  const title = job.title === "指定邮箱投递" ? "" : String(job.title || "").trim();
+  const company = job.company === "未填写公司" ? "" : String(job.company || "").trim();
 
   const who = name ? `我是 ${name}` : "我是一名求职者";
   // Background clause assembled only from resume facts that actually exist.
@@ -30,7 +30,7 @@ export function buildApplicationEmail(candidate: Candidate, job: { title?: strin
 
   const greeting = company ? `尊敬的${company}招聘团队：` : "尊敬的招聘团队：";
   const purpose = title
-    ? `我在贵公司的官方招聘渠道看到「${title}」岗位，对该职位很感兴趣，特此投递简历应聘。`
+    ? `我对贵公司的「${title}」岗位很感兴趣，特此投递简历应聘。`
     : "我对贵公司的相关岗位很感兴趣，特此投递简历应聘。";
   const subject = title
     ? (name ? `应聘${title}｜${name}` : `应聘${title}｜求职简历`)

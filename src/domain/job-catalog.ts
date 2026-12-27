@@ -1,6 +1,6 @@
 export const CATALOG_SOURCE_TYPE = "catalog_feed" as const;
 
-export type CatalogFeedKind = "greenhouse" | "lever" | "json" | "rss";
+export type CatalogFeedKind = "greenhouse" | "lever" | "ashby" | "json" | "rss";
 
 export type CatalogFieldMap = Partial<Record<
   | "id"
@@ -104,7 +104,7 @@ export function catalogSettings(env: Record<string, string | undefined> = proces
     refreshIntervalMinutes: positiveInt(env.JOBPILOT_CATALOG_REFRESH_MINUTES, 60, 5, 24 * 60),
     staleAfterHours: positiveInt(env.JOBPILOT_CATALOG_STALE_HOURS, 48, 1, 24 * 30),
     maxAgeDays: positiveInt(env.JOBPILOT_CATALOG_MAX_AGE_DAYS, 45, 1, 365),
-    maxActiveJobs: positiveInt(env.JOBPILOT_CATALOG_MAX_ACTIVE_JOBS, 5000, 10, 100000),
+    maxActiveJobs: positiveInt(env.JOBPILOT_CATALOG_MAX_ACTIVE_JOBS, 5000, 10, 20000),
     retentionDays: positiveInt(env.JOBPILOT_CATALOG_RETENTION_DAYS, 90, 1, 3650),
     fetchConcurrency: positiveInt(env.JOBPILOT_CATALOG_FETCH_CONCURRENCY, 3, 1, 10),
     requestTimeoutMs: positiveInt(env.JOBPILOT_CATALOG_REQUEST_TIMEOUT_MS, 15000, 1000, 120000),
@@ -135,25 +135,28 @@ export function isCurrentCatalogItem(
     .map(Date.parse)
     .filter(Number.isFinite)
     .sort((a, b) => b - a)[0];
-  return latest === undefined || latest >= Date.parse(ageCutoff(at, maxAgeDays));
+  return latest === undefined || (latest <= current + 86400000 && latest >= Date.parse(ageCutoff(at, maxAgeDays)));
 }
 
 export function normalizeCatalogDate(value: unknown) {
   if (value === null || value === undefined || String(value).trim() === "") return null;
-  const parsed = Date.parse(String(value));
+  const raw = String(value).trim();
+  const parsed = /^(?:\d{10}|\d{13})$/.test(raw) ? Number(raw) * (raw.length === 10 ? 1000 : 1) : Date.parse(raw);
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
 }
 
 export function normalizeCatalogEmail(value: unknown) {
   const candidate = String(value || "").trim().toLowerCase();
-  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(candidate) ? candidate : null;
+  return candidate.length <= 254 && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(candidate) ? candidate : null;
 }
 
 export function inferWorkMode(value: unknown, description = "") {
-  const text = `${String(value || "")} ${description}`.toLowerCase();
-  if (/远程|remote|work from home|wfh/.test(text)) return "远程";
+  const explicit = String(value || "").trim();
+  const text = (explicit || description).toLowerCase();
+  if (/不支持远程|不可远程|不接受远程|no remote|not remote/.test(text)) return "现场";
   if (/混合|hybrid/.test(text)) return "混合";
-  if (/现场|on[- ]?site|office/.test(text)) return "现场";
+  if (/远程|remote|work from home|wfh/.test(text)) return "远程";
+  if (/现场|坐班|on[- ]?site|in[- ]office/.test(text)) return "现场";
   return String(value || "").trim() || null;
 }
 
@@ -171,7 +174,7 @@ export function catalogWebSearchConfig(env: Record<string, string | undefined> =
   const model = String(env.JOBPILOT_MODEL_NAME || "").trim();
   const key = String(env.JOBPILOT_MODEL_API_KEY || "").trim();
   return {
-    enabled: env.JOBPILOT_CATALOG_WEB_SEARCH !== "0" && !!baseUrl && !!model && !!key,
+    enabled: env.JOBPILOT_CATALOG_WEB_SEARCH === "1" && !!baseUrl && !!model && !!key,
     baseUrl,
     model,
     key,
@@ -197,8 +200,9 @@ export function catalogWebSearchPlans(
 ): CatalogWebSearchPlan[] {
   const roleGroups: string[][] = [];
   for (let index = 0; index < config.roles.length; index += 3) roleGroups.push(config.roles.slice(index, index + 3));
-  return config.cities
-    .flatMap((city) => roleGroups.map((roles, groupIndex) => ({
+  // Give each city a turn before scheduling a second set of roles.
+  return roleGroups
+    .flatMap((roles, groupIndex) => config.cities.map((city) => ({
       id: `web-${city}-${groupIndex + 1}`.replace(/[^\p{L}\p{N}-]+/gu, "-").toLowerCase(),
       city,
       roles,

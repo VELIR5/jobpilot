@@ -8,6 +8,10 @@ const auth = vi.hoisted(() => ({
 
 vi.mock("@/infrastructure/auth", () => auth);
 
+const login = vi.hoisted(() => ({ sendLoginCode: vi.fn(), consumeCode: vi.fn() }));
+vi.mock("@/infrastructure/login", () => login);
+vi.mock("@/infrastructure/db", () => ({ now: vi.fn(), run: vi.fn() }));
+
 import { POST } from "./route";
 
 describe("email sign-in", () => {
@@ -16,23 +20,24 @@ describe("email sign-in", () => {
     auth.findOrCreateOAuthUser.mockReturnValue("user-1");
   });
 
-  it("allows a Gmail address to use direct sign-in", async () => {
+  it("requests mailbox verification without starting a session", async () => {
+    login.sendLoginCode.mockResolvedValue(Response.json({ ok: true }));
     const response = await POST(new Request("http://localhost/api/invite", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "User.Name@Gmail.com" }),
+      body: JSON.stringify({ email: "User.Name@Gmail.com", consent: true }),
     }));
 
     expect(response.status).toBe(200);
-    expect(auth.findOrCreateOAuthUser).toHaveBeenCalledWith("user.name@gmail.com");
-    expect(auth.setSession).toHaveBeenCalledWith("user-1");
+    expect(login.sendLoginCode).toHaveBeenCalledWith("user.name@gmail.com", expect.any(Request));
+    expect(auth.setSession).not.toHaveBeenCalled();
   });
 
   it("still rejects an invalid email address", async () => {
     const response = await POST(new Request("http://localhost/api/invite", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "not-an-email" }),
+      body: JSON.stringify({ email: "not-an-email", consent: true }),
     }));
 
     expect(response.status).toBe(400);

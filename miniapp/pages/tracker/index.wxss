@@ -1,0 +1,7 @@
+@import "../preferences/index.wxss";
+.card { margin-top: 24rpx; overflow-wrap: anywhere; }
+.tag { float: right; font-size: 25rpx; color: #2948ce; }
+.role { display: block; font-size: 33rpx; font-weight: 600; margin-bottom: 10rpx; }
+.next { display: block; font-size: 27rpx; color: #52637b; margin-top: 15rpx; }
+picker.input { line-height: 90rpx; }
+button { margin-top: 16rpx; }

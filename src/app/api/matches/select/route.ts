@@ -1,9 +1,8 @@
 import { MATCH_PAGE_SIZE, normalizeVisibleResultIds } from "@/domain/match-visibility";
-import { requireUser } from "@/infrastructure/auth";
+import { authenticated } from "@/infrastructure/api";
 import { all, one, run, transaction } from "@/infrastructure/db";
 
-export async function POST(req: Request) {
-  const user = await requireUser();
+export const POST = authenticated(async (req, user) => {
   let body: any;
   try {
     body = await req.json();
@@ -15,49 +14,45 @@ export async function POST(req: Request) {
   if (!resultId || !Array.isArray(body?.visibleIds) || body.visibleIds.length > MATCH_PAGE_SIZE)
     return Response.json({ error: "可见岗位范围无效，请刷新页面后重试" }, { status: 400 });
 
-  const anchor = one<{ runId: string }>(
-    "SELECT r.runId FROM match_results r JOIN match_runs m ON m.id=r.runId WHERE r.id=? AND m.userId=? AND m.consumedAt IS NULL AND m.id=(SELECT id FROM match_runs WHERE userId=m.userId ORDER BY createdAt DESC, rowid DESC LIMIT 1)",
-    resultId,
-    user.id,
-  );
-  if (!anchor) return Response.json({ error: "结果不存在" }, { status: 404 });
+  return transaction(() => {
+    const anchor = one<{ runId: string }>(
+      "SELECT r.runId FROM match_results r JOIN match_runs m ON m.id=r.runId WHERE r.id=? AND m.userId=? AND m.consumedAt IS NULL AND m.id=(SELECT id FROM match_runs WHERE userId=m.userId ORDER BY createdAt DESC, rowid DESC LIMIT 1)",
+      resultId,
+      user.id,
+    );
+    if (!anchor) return Response.json({ error: "结果不存在" }, { status: 404 });
 
-  const visibleIds = normalizeVisibleResultIds(body.visibleIds);
-  if (!visibleIds.length || !visibleIds.includes(resultId))
-    return Response.json({ error: "可见岗位范围无效，请刷新页面后重试" }, { status: 400 });
-  const placeholders = visibleIds.map(() => "?").join(",");
-  const validIds = all<{ id: string }>(
-    `SELECT id FROM match_results WHERE runId=? AND id IN (${placeholders})`,
-    anchor.runId,
-    ...visibleIds,
-  );
-  if (validIds.length !== visibleIds.length)
-    return Response.json({ error: "部分岗位已变化，请刷新页面后重试" }, { status: 409 });
+    const visibleIds = normalizeVisibleResultIds(body.visibleIds);
+    if (!visibleIds.length || !visibleIds.includes(resultId))
+      return Response.json({ error: "可见岗位范围无效，请刷新页面后重试" }, { status: 400 });
+    const placeholders = visibleIds.map(() => "?").join(",");
+    const validIds = all<{ id: string }>(
+      `SELECT id FROM match_results WHERE runId=? AND id IN (${placeholders})`,
+      anchor.runId,
+      ...visibleIds,
+    );
+    if (validIds.length !== visibleIds.length)
+      return Response.json({ error: "部分岗位已变化，请刷新页面后重试" }, { status: 409 });
 
-  if (typeof body.all === "boolean") {
-    transaction(() => {
+    if (typeof body.all === "boolean") {
       run(
         `UPDATE match_results SET selected=? WHERE runId=? AND id IN (${placeholders})`,
         body.all ? 1 : 0,
         anchor.runId,
         ...visibleIds,
       );
-    });
-  } else if (body.clearAll === true) {
-    transaction(() => {
+    } else if (body.clearAll === true) {
       run("UPDATE match_results SET selected=0 WHERE runId=?", anchor.runId);
-    });
-  } else if (typeof body.selected === "boolean") {
-    transaction(() => {
+    } else if (typeof body.selected === "boolean") {
       run("UPDATE match_results SET selected=? WHERE id=? AND runId=?", body.selected ? 1 : 0, resultId, anchor.runId);
-    });
-  } else {
-    return Response.json({ error: "缺少岗位选择状态" }, { status: 400 });
-  }
+    } else {
+      return Response.json({ error: "缺少岗位选择状态" }, { status: 400 });
+    }
 
-  const count = one<{ count: number }>(
-    "SELECT COUNT(*) count FROM match_results WHERE runId=? AND selected=1",
-    anchor.runId,
-  )?.count;
-  return Response.json({ ok: true, selectedCount: Number(count || 0) });
-}
+    const count = one<{ count: number }>(
+      "SELECT COUNT(*) count FROM match_results WHERE runId=? AND selected=1",
+      anchor.runId,
+    )?.count;
+    return Response.json({ ok: true, selectedCount: Number(count || 0) });
+  });
+});

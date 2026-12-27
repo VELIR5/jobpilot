@@ -1,6 +1,6 @@
 {
   "name": "jobpilot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Real job matching and email application assistant with resume parsing and verified job sources.",
   "repository": {
@@ -20,14 +20,18 @@
     "sqlite"
   ],
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.16.0"
   },
   "overrides": {
     "@xmldom/xmldom": "^0.8.15"
   },
   "scripts": {
     "dev": "next dev",
+    "preflight": "node scripts/preflight.mjs",
+    "preflight:production": "node scripts/preflight.mjs --live",
+    "release:status": "node scripts/release-status.mjs",
     "build": "next build",
+    "build:offline": "node scripts/build-offline.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -41,7 +45,9 @@
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "alipay-sdk": "^4.14.0",
     "fast-xml-parser": "^5.11.1",
+    "google-auth-library": "^11.0.0",
     "lucide-react": "^0.468.0",
     "mammoth": "^1.12.2",
     "next": "^16.3.4",
@@ -56,6 +62,7 @@
     "@types/nodemailer": "^8.0.1",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
+    "esbuild": "^0.28.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^4.1.11"

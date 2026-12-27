@@ -1,6 +1,6 @@
 import { id, now, run } from "@/infrastructure/db";
 import { z } from "zod";
-import { requireUser } from "@/infrastructure/auth";
+import { authenticated } from "@/infrastructure/api";
 
 const field = z.string().trim().max(200).optional();
 const schema = z.object({
@@ -8,8 +8,7 @@ const schema = z.object({
   city: field, jobType: field, industry: field, workMode: field,
 });
 
-export async function POST(req: Request) {
-  const user = await requireUser();
+export const POST = authenticated(async (req, user) => {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success)
     return Response.json({ error: "请填写 5 至 5000 字的求职需求，其他各项不超过 200 字" }, { status: 400 });
@@ -21,4 +20,4 @@ export async function POST(req: Request) {
     p.confirmed, p.createdAt, p.updatedAt, user.id,
   );
   return Response.json(p);
-}
+});

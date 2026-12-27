@@ -21,11 +21,11 @@ export async function GET(request: NextRequest) {
   if (!code || !state || !cookieState || state !== cookieState) return fail("google_state");
   const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
-  if (!clientId || !clientSecret) return fail("google_unconfigured");
+  if (!clientId || !clientSecret || !process.env.JOBPILOT_SESSION_SECRET || !process.env.JOBPILOT_PUBLIC_URL) return fail("google_unconfigured");
 
   const exchanged = await exchangeCode({ code, clientId, clientSecret, redirectUri: redirectUri(request) });
   if (!exchanged.ok) return fail("google_token");
-  const email = emailFromIdToken(exchanged.data.id_token);
+  const email = await emailFromIdToken(exchanged.data.id_token, clientId);
   const refreshToken = exchanged.data.refresh_token;
   if (!refreshToken || !email) return fail("google_norefresh");
 
@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
   const set = (key: string, value: string) =>
     run("INSERT INTO user_settings VALUES(?,?,?,?) ON CONFLICT(userId,key) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt", userId, key, value, now());
   set("authProvider", "google");
+  set("termsAccepted", "v1");
 
   const res = NextResponse.redirect(`${base}/`);
   const cookie = sessionCookie(userId);

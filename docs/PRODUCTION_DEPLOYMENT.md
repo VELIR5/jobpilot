@@ -1,9 +1,8 @@
 # Linux production deployment
 
-JobPilot runs on the existing Debian 13 ARM64 origin with Node
-22, `/usr/bin/npm`, and `jobpilot.service`. Cloudflare continues proxying
-`https://job.vcrelay.com` to this persistent Node origin. No Cloudflare changes,
-GitHub token, persistent Actions runner, or Windows task is involved.
+This reference controller targets a Debian systemd origin with Node 22.16+ and a persistent SQLite database. Confirm the actual host, service account, data paths, timers and proxy before applying it. The historical host description is not evidence that a timer runs on the current origin. A GitHub Release does not install this controller.
+
+**Before installing 0.2.0**, check the [launch guide](LAUNCH.md) and run `npm run preflight:production` in the runtime environment. Ensure a working identity provider and a new site gate or explicitly selected public signup. Keep the original session secret for Gmail data. An unconfigured login can lock out all users even when the HTTP health endpoint is green.
 
 ## Release contract
 

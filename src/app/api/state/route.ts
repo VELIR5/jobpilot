@@ -44,7 +44,7 @@ export async function GET(request: Request) {
         resume.id,
       );
     }
-    const preference = one(
+    const preference = one<{ id: string }>(
       "SELECT * FROM preferences WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1",
       user.id,
     );
@@ -53,7 +53,7 @@ export async function GET(request: Request) {
       user.id,
     );
     if (run) {
-      run.results = run.consumedAt
+      run.results = run.consumedAt || (run.resumeVersionId && run.resumeVersionId !== resume?.currentVersionId) || (run.preferenceId && run.preferenceId !== preference?.id)
         ? []
         : all<any>(
             `SELECT r.*,j.title,j.company,j.city,j.education,j.graduationYear,j.workMode,j.industry,j.description,j.applicationType,j.applicationUrl,j.applicationEmail,j.sourceEvidenceJson,j.sourceVerifiedAt,j.publishedAt,j.expiresAt,j.firstSeenAt,j.lastSeenAt,s.name sourceName,s.url sourceUrl,s.sourceType,s.verified sourceVerified FROM match_results r JOIN jobs j ON j.id=r.jobId JOIN sources s ON s.id=j.sourceId WHERE r.runId=? AND s.sourceType='catalog_feed' AND j.catalogState='active' AND EXISTS (SELECT 1 FROM catalog_sources cs WHERE cs.id=j.catalogSourceKey AND cs.enabled=1) AND j.lastSeenAt>=? AND (j.expiresAt IS NULL OR j.expiresAt>?) ORDER BY r.score DESC LIMIT ?`,
@@ -62,7 +62,8 @@ export async function GET(request: Request) {
             catalogNow,
             matchLimit,
           ).map((r) => ({
-            ...r,
+            id: r.id, jobId: r.jobId, runId: r.runId, score: r.score,
+            reasonsJson: r.reasonsJson, mismatchJson: r.mismatchJson, unknownJson: r.unknownJson, risksJson: r.risksJson,
             confirmationId: confirmationId(r),
             eligible: !!r.eligible,
             selected: !!r.selected,
@@ -102,10 +103,15 @@ export async function GET(request: Request) {
       histories.set(entry.taskId, entries);
     }
     const tasks = all<any>(
-      `SELECT t.*,j.title jobTitle,j.company,j.applicationUrl,j.applicationType,COALESCE(t.sourceEvidenceJson,j.sourceEvidenceJson) evidenceJson,j.sourceVerifiedAt,s.verified sourceVerified
+      `SELECT t.id,t.status,t.jobId,t.createdAt,t.updatedAt,t.submittedAt,t.attempts,t.adapter,t.errorCode,t.errorSummary,
+       t.recipientEmail,t.manualRecipientEmail,t.providerReference,t.resumeVersionId,res.fileName resumeName,
+       COALESCE(t.reviewedTitle,j.title) jobTitle,COALESCE(t.reviewedCompany,j.company) company,
+       j.applicationUrl,j.applicationType,COALESCE(t.sourceEvidenceJson,j.sourceEvidenceJson) evidenceJson,j.sourceVerifiedAt,s.verified sourceVerified
        FROM application_tasks t
        JOIN jobs j ON j.id=t.jobId
        LEFT JOIN sources s ON s.id=j.sourceId
+       LEFT JOIN resume_versions v ON v.id=t.resumeVersionId
+       LEFT JOIN resumes res ON res.id=v.resumeId AND res.userId=t.userId
        WHERE t.userId=? ORDER BY t.updatedAt DESC`,
       user.id,
     ).map(({ evidenceJson, ...t }) => ({
@@ -132,7 +138,9 @@ export async function GET(request: Request) {
         ready: !!sender.config,
         error: sender.config ? null : sender.error || "发信服务暂不可用",
       },
-      catalog: getCatalogStatus(),
+      catalog: { ...getCatalogStatus(), lastError: null },
+      operatorAccess: user.role === "owner" && user.email === process.env.JOBPILOT_OWNER_EMAIL?.trim().toLowerCase(),
+      wechatConfigured: !!(process.env.WECHAT_MINIAPP_APP_ID && process.env.WECHAT_MINIAPP_APP_SECRET),
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Error && error.message === "UNAUTHENTICATED")

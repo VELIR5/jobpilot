@@ -6,7 +6,7 @@ import type { CatalogFeedConfig, RawCatalogItem } from "@/domain/job-catalog";
 
 const feedConfigSchema = z.object({
   id: z.string().trim().min(1).max(120),
-  kind: z.enum(["greenhouse", "lever", "json", "rss"]),
+  kind: z.enum(["greenhouse", "lever", "ashby", "json", "rss"]),
   name: z.string().trim().min(2).max(160),
   url: z.string().trim().url().max(2000),
   enabled: z.boolean().optional(),
@@ -64,8 +64,12 @@ function firstText(...values: unknown[]) {
   return "";
 }
 
-function emailFrom(text: string) {
-  return text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0]?.toLowerCase() || null;
+export function emailFrom(text: string) {
+  // An arbitrary address in a footer or privacy notice is not an application channel.
+  const recipients = new Set<string>();
+  for (const match of text.matchAll(/(?:投递(?:邮箱|简历)?|招聘邮箱|简历(?:请)?(?:发送|投递|发)至|应聘邮箱|apply (?:to|via email at)|send (?:your )?(?:cv|resume) to)[：:\s]*([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi))
+    recipients.add(match[1].toLowerCase());
+  return recipients.size === 1 ? [...recipients][0] : null;
 }
 
 function greenhouseItems(payload: unknown, config: CatalogFeedConfig): RawCatalogItem[] {
@@ -115,6 +119,24 @@ function leverItems(payload: unknown, config: CatalogFeedConfig): RawCatalogItem
   });
 }
 
+function ashbyItems(payload: unknown, config: CatalogFeedConfig): RawCatalogItem[] {
+  return asArray((payload as { jobs?: unknown })?.jobs)
+    .filter(item => item.isListed === true)
+    .map(item => ({
+      externalId: firstText(item.id, item.jobUrl),
+      title: firstText(item.title),
+      company: config.company,
+      city: firstText(valueAt(item, "address.postalAddress.addressLocality"), item.location, config.city),
+      industry: firstText(item.department, item.team),
+      workMode: firstText(item.workplaceType),
+      description: firstText(item.descriptionPlain, item.descriptionHtml),
+      publishedAt: firstText(item.publishedAt),
+      sourceUrl: firstText(item.jobUrl),
+      applicationUrl: firstText(item.applyUrl, item.jobUrl),
+      applicationEmail: null,
+    }));
+}
+
 function jsonItems(payload: unknown, config: CatalogFeedConfig) {
   if (Array.isArray(payload)) return asArray(payload);
   const object = payload as Record<string, unknown>;
@@ -127,7 +149,7 @@ function genericItems(payload: unknown, config: CatalogFeedConfig): RawCatalogIt
   const fields = config.fields || {};
   return jsonItems(payload, config).map((item) => {
     const get = (name: keyof NonNullable<CatalogFeedConfig["fields"]>, fallback?: unknown) =>
-      valueAt(item, fields[name]) ?? fallback;
+      valueAt(item, fields[name] ?? name) ?? fallback;
     const description = stripMarkup(get("description"));
     const sourceUrl = firstText(get("sourceUrl"), get("applicationUrl"));
     return {
@@ -219,6 +241,7 @@ export function parseFeedPayload(config: CatalogFeedConfig, body: string): RawCa
     throw new Error("岗位源返回的 JSON 无效");
   }
   if (config.kind === "greenhouse") return greenhouseItems(payload, config);
+  if (config.kind === "ashby") return ashbyItems(payload, config);
   if (config.kind === "lever") return leverItems(payload, config);
   return genericItems(payload, config);
 }
@@ -228,6 +251,7 @@ export function isSafeConfiguredUrl(rawUrl: string) {
     const url = new URL(rawUrl);
     if (url.protocol !== "https:" && url.protocol !== "http:") return false;
     if (url.username || url.password) return false;
+    if (url.port) return false;
     const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
     if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal")) return false;
     if (isIP(hostname) && isPrivateAddress(hostname)) return false;
@@ -239,12 +263,15 @@ export function isSafeConfiguredUrl(rawUrl: string) {
 
 function isPrivateAddress(address: string) {
   const value = address.toLowerCase();
-  if (value === "::" || value === "::1" || value.startsWith("fe80:") || value.startsWith("fc") || value.startsWith("fd")) return true;
-  const mapped = value.startsWith("::ffff:") ? value.slice(7) : value;
-  const octets = mapped.split(".");
+  if (isIP(value) === 6) {
+    // Restrict outbound requests to globally routable IPv6 unicast.
+    return !/^[23][0-9a-f]{3}:/.test(value) || /^(2001:db8:|2002:|2001:0:)/.test(value);
+  }
+  const octets = value.split(".");
   if (octets.length !== 4 || !octets.every((part) => /^\d+$/.test(part))) return false;
-  const [a, b] = octets.map(Number);
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+  const [a, b, c] = octets.map(Number);
+  return (a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 198 && [18,19].includes(b)) ||
+    (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113) || a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
     || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
 }
 

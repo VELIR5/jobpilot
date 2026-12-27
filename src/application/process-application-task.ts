@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { catalogSettings, freshnessCutoff } from "@/domain/job-catalog";
 import { createHash } from "node:crypto";
 import { buildApplicationEmail } from "@/domain/application-email";
@@ -34,7 +35,7 @@ function errorCode(summary: string) {
 }
 
 function isEmail(value: string) {
-  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+  return z.string().max(254).email().safeParse(value).success;
 }
 
 function finishTask(
@@ -67,6 +68,14 @@ function finishTask(
 export async function processApplicationTask(user: User, taskId: string): Promise<ProcessApplicationResult> {
   const claimed = transaction(() => {
     const startedAt = now();
+    const requestedLimit = Number(process.env.JOBPILOT_DAILY_EMAIL_LIMIT || 30);
+    const daily = Number.isSafeInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 200) : 30;
+    const recent = one<{ n: number }>(
+      `SELECT COUNT(*) n FROM application_history h JOIN application_tasks t ON t.id=h.taskId
+       WHERE t.userId=? AND h.status='PROCESSING' AND h.createdAt>=? AND t.adapter='email'`,
+      user.id, new Date(Date.now() - 86400_000).toISOString(),
+    );
+    if (recent && recent.n >= daily) return "limited";
     const result = run(
       "UPDATE application_tasks SET status='PROCESSING',attempts=attempts+1,errorCode=NULL,errorSummary=NULL,processingStartedAt=?,updatedAt=? WHERE id=? AND userId=? AND status='WAITING'",
       startedAt,
@@ -79,6 +88,8 @@ export async function processApplicationTask(user: User, taskId: string): Promis
     return true;
   });
 
+  if (claimed === "limited")
+    return { ok: false, status: "WAITING", error: "已达到过去 24 小时的发送额度，任务已保留", httpStatus: 429 };
   if (!claimed) {
     const current = one<{ status: TaskStatus; errorSummary?: string }>(
       "SELECT status,errorSummary FROM application_tasks WHERE id=? AND userId=?",
@@ -133,16 +144,22 @@ export async function processApplicationTask(user: User, taskId: string): Promis
       response = await new MockSubmissionAdapter().submit(task.id);
     } else if (userConfirmedRecipient || (job.applicationType === "verified_email" && job.applicationEmail)) {
       const recipient = userConfirmedRecipient ? manualRecipient : String(job.applicationEmail).trim().toLowerCase();
+      if (!isEmail(recipient))
+        return finishTask(user.id, taskId, "FAILED", "收件邮箱格式无效，请重新核对", "RECIPIENT_CHANGED");
       const sender = getEmailSender(user);
       if (!sender.config)
         return finishTask(user.id, taskId, "FAILED", sender.error || "真实邮件渠道暂不可用", "CHANNEL_UNAVAILABLE");
 
       let candidate: any = {};
       try {
-        candidate = resume.parsedJson ? JSON.parse(resume.parsedJson) : {};
+        candidate = JSON.parse(resume.parsedJson);
+        if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) throw new Error("Invalid data");
       } catch {
-        candidate = {};
+        return finishTask(user.id, taskId, "FAILED", "简历版本异常，请重新确认", "TASK_DATA_MISSING");
       }
+      if (!userConfirmedRecipient && job.sourceType === "catalog_feed" &&
+          (task.reviewedTitle !== job.title || task.reviewedCompany !== job.company))
+        return finishTask(user.id, taskId, "FAILED", "公司或岗位已变化，请重新核对", "JOB_UNAVAILABLE");
       const mail = buildApplicationEmail(candidate, { title: job.title, company: job.company });
       const sourceEvidence =
         task.sourceEvidenceJson ||

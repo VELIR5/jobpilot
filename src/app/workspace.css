@@ -1,0 +1,254 @@
+/* Public site, workspace and accessible forms share the same type and spacing. */
+:root {
+  --ink: #172339; --muted: #52637b; --green: #2948ce; --green2: #243fab; --accent: #2948ce;
+  --line: #dfe5ee; --paper: #fff; --soft: #eff3ff; --shadow-soft: 0 4px 14px #192f6410;
+}
+body { background: #f6f8fc; color: var(--ink); letter-spacing: 0; }
+body::before,body::after,.app::before,.invite-page::before { display: none; }
+h1,h2,h3 { line-height: 1.3; letter-spacing: -.025em; overflow-wrap: anywhere; }
+h1 { font-size: clamp(28px, 3.5vw, 40px); margin: 6px 0 18px; }
+h2 { font-size: 20px; }
+a { color: var(--green2); text-underline-offset: 4px; }
+button { border-radius: 12px; border-color: var(--line); background: white; padding: 10px 16px; }
+button:disabled { cursor: not-allowed; opacity: .58; transform: none; }
+.jp-btn,.jp-outline,.jp-text-btn,.jp-danger,.jp-save button,.jp-brand,.jp-actions,.jp-line,.jp-section-title,.jp-tools,.jp-tools label,.jp-public-head,.jp-public-head nav,.jp-footer,.jp-app-head,.jp-app-head>div,.jp-app-head button,.jp-kicker,.jp-chips,.jp-chips span,.jp-list-row,.jp-preview-item,.jp-preview-item i,.jp-lane h2,.jp-card span,.jp-public small { display: flex; align-items: center; gap: 10px; }
+.jp-brand { display: inline-flex; text-decoration: none; font-weight: 800; font-size: 23px; color: #182443; letter-spacing: -.055em; }
+.jp-brand svg { flex: none; }
+.jp-btn,.jp-outline,.jp-text-btn,.jp-danger,.jp-save button { display: inline-flex; justify-content: center; text-decoration: none; line-height: 1.4; font-weight: 650; font-size: 15px; border-radius: 12px; gap: 7px; min-height: 44px; }
+.jp-btn,.jp-outline,.primary { padding: 12px 19px; }
+.jp-btn,.primary { background: var(--accent); color: #fff; border: 1px solid var(--accent); box-shadow: 0 4px 8px #2948ce19; }
+.jp-btn:hover:not(:disabled),.primary:hover:not(:disabled) { background: #213bad; color: #fff; box-shadow: 0 6px 16px #243faf21; }
+.jp-outline { border: 1px solid #cdd6e5; color: var(--ink); background: white; }
+.jp-outline:hover { background: #f0f4ff; }
+.jp-text-btn,.jp-danger { background: none; border: 0; box-shadow: none; padding: 6px 0; color: var(--accent); }
+.jp-danger { color: #b62030; }
+.jp-line,.jp-section-title,.jp-app-head,.jp-public-head { justify-content: space-between; }
+.jp-line,.jp-actions,.jp-chips,.jp-footer { flex-wrap: wrap; }
+.jp-section-title { margin-bottom: 24px; }
+.jp-section-title h1,.jp-section-title h2 { margin: 6px 0 0; }
+.jp-section-title>button { flex-shrink: 0; }
+.jp-stack { display: grid; align-content: start; gap: 20px; min-width: 0; }
+.jp-columns,.jp-dash-grid,.jp-metrics,.jp-features { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+.jp-metrics,.jp-features { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.jp-box,.jp-features article,.jp-demo,.jp-metrics button,.jp-paper { background: var(--paper); border: 1px solid var(--line); border-radius: 20px; padding: 25px; min-width: 0; overflow-wrap: anywhere; }
+.jp-box p,.jp-public p,.jp-list-row small,.jp-quiet p,.jp-card small,.jp-card p,.jp-billing small,.jp-muted { color: var(--muted); }
+.jp-box p,.jp-public p { line-height: 1.8; }
+.jp-box h2 { margin: 0; }
+.jp-kicker,.eyebrow { color: var(--green2); font-size: 13px; font-weight: 700; letter-spacing: .065em; }
+.jp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px #dfe7ff; margin-left: 4px; }
+.jp-public { width: min(1160px,100% - 72px); margin: auto; }
+.jp-public-head,.jp-app-head { min-height: 84px; border-bottom: 1px solid var(--line); }
+.jp-public-head nav { gap: 28px; }
+.jp-public-head nav>a:not(.jp-btn),.jp-app-head>div>a,.jp-footer a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+.jp-public-head nav>a:hover,.jp-footer a:hover { text-decoration: underline; }
+.jp-hero { display: grid; grid-template-columns: 1fr 1fr; gap: 5%; align-items: center; padding: 60px 0; }
+.jp-hero h1 { font-size: clamp(44px,5.2vw,76px); font-weight: 800; line-height: 1.17; margin: 22px 0; letter-spacing: -.06em; }
+.jp-hero h1 span { color: var(--accent); }
+.jp-copy>p { max-width: 470px; font-size: 18px; margin: 0 0 28px; }
+.jp-copy .jp-actions { gap: 14px; }
+.jp-copy .jp-actions a { padding: 15px 22px; font-size: 16px; }
+.jp-copy>small { color: var(--muted); margin-top: 20px; }
+.jp-flight { position: relative; display: grid; place-items: center; min-height: 440px; border: 1px solid #d9e4ff; border-radius: 34px; overflow: hidden; background-color: #e7edff; background-image: radial-gradient(#bccbf5 1.1px,transparent 1.1px); background-size: 19px 19px; }
+.jp-route { position: absolute; inset: 0; width: 100%; height: 100%; }
+.jp-paper { position: relative; width: 79%; padding: 24px 26px 10px; margin-top: 47px; transform: rotate(-2deg); box-shadow: 0 22px 46px #314b9f22,0 4px 9px #233f9c0d; border-color: #fff; }
+.jp-paper>.jp-line { margin-bottom: 10px; font-size: 18px; }
+.jp-paper>.jp-line span { color: var(--muted); font-size: 12px; }
+.jp-preview-item { gap: 14px; padding: 18px 0; border-top: 1px solid #edf0f6; }
+.jp-preview-item i { width: 40px; height: 40px; justify-content: center; color: #2c4bcc; background: #edf1ff; border-radius: 12px; flex-shrink: 0; }
+.jp-preview-item:nth-child(3) i { color: #7f4bbb; background: #f5edff; }
+.jp-preview-item:last-child i { color: #14735f; background: #e0f6ee; }
+.jp-preview-item i svg { width: 21px; }
+.jp-preview-item small { font-size: 12px; margin-top: 4px; color: var(--muted); }
+.jp-preview-item>span { font-size: 12px; color: var(--green2); margin-left: auto; white-space: nowrap; }
+.jp-features { margin-bottom: 55px; }
+.jp-features article { padding: 28px; }
+.jp-features article>svg { color: var(--accent); width: 26px; height: 26px; margin-bottom: 19px; }
+.jp-features p { margin: 10px 0 0; font-size: 15px; }
+.jp-demo { scroll-margin-top: 24px; padding: clamp(22px,4vw,48px); }
+.jp-demo h2,.jp-legal h1 { font-size: clamp(26px,3vw,38px); }
+.jp-demo label,.jp-editor label { display: grid; gap: 9px; font-weight: 600; min-width: 0; }
+.jp-demo textarea,.jp-tools input,.jp-tools select,.form-grid input:not([type=checkbox]),.form-grid select,.form-grid textarea {
+  display: block; width: 100%; min-width: 0; min-height: 44px; padding: 12px 14px; border: 1px solid #cfd7e6; background: #fff; color: var(--ink); border-radius: 11px; font-size: 16px; font-weight: 400; line-height: 1.6;
+}
+.jp-demo textarea { resize: vertical; min-height: 155px; background: #f9faff; }
+.jp-demo form>.jp-line { margin-top: 20px; color: var(--muted); }
+.jp-footer { padding: 30px 0 40px; margin-top: 44px; border-top: 1px solid var(--line); gap: 24px; font-size: 14px; color: var(--muted); }
+.jp-footer span { margin-right: auto; }
+.jp-legal { max-width: 860px; margin: 50px auto; }
+.jp-legal section { margin: 28px 0; }
+.jp-legal section h2 { margin: 0 0 14px; }
+.jp-legal .jp-box h3 { font-size: 24px; }
+.jp-legal .jp-plus { border-color: #94afff; background: #eff3ff; }
+.jp-legal .jp-box svg { vertical-align: middle; color: var(--accent); }
+.jp-login h1,.invite-panel h1 { font-size: 30px; margin-top: 26px; }
+.jp-login { overflow-wrap: anywhere; }
+.jp-login form { margin-top: 26px; }
+.jp-login .jp-back-link { display: block; margin-top: 28px; text-align: center; font-size: 14px; }
+.form-grid .jp-consent,.jp-consent { display: flex; gap: 9px; align-items: flex-start; font-size: 14px; line-height: 1.55; font-weight: 400; }
+.form-grid .jp-consent input,.jp-consent input { width: 17px; height: 17px; min-height: 17px; margin-top: 2px; accent-color: var(--accent); flex-shrink: 0; }
+.jp-consent a { margin: 0 3px; }
+.app { max-width: 1180px; padding-inline: 30px; }
+.app main { padding: 38px 0 60px; }
+.app.onboarding { max-width: 790px; }
+.app .bottom-nav { grid-template-columns: repeat(5,minmax(0,1fr)); max-width: 650px; background: #fffffffa; box-shadow: 0 8px 30px #1723391c; }
+.jp-app-head { min-height: 74px; }
+.jp-app-head button { border: 0; background: var(--soft); color: var(--green2); padding: 9px 14px; min-height: 38px; font-size: 14px; }
+.jp-app-head>div { gap: 22px; }
+.jp-metrics { margin-bottom: 20px; }
+.jp-metrics button { text-align: left; padding: 22px; box-shadow: none; }
+.jp-metrics button span { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 14px; font-weight: 500; }
+.jp-metrics button b { display: block; font-size: 34px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.jp-metrics button:first-child { background: var(--accent); color: white; border-color: var(--accent); }
+.jp-metrics button:first-child span { color: #edf1ff; }
+.jp-dash-grid { grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: 20px; }
+.jp-quiet { text-align: center; padding: 42px 16px; }
+.jp-quiet>svg { width: 32px; height: 32px; color: var(--accent); margin-bottom: 12px; }
+.jp-quiet h3,.jp-quiet h2 { margin: 0; }
+.jp-quiet p { font-size: 14px; margin: 8px 0 16px; }
+.jp-recent { margin-top: 20px; }
+.jp-list-row { width: 100%; justify-content: space-between; text-align: left; font-size: 15px; margin-top: 10px; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 18px 0; }
+.jp-list-row>div { flex: 1; min-width: 0; }
+.jp-list-row svg { color: var(--accent); flex: none; width: 19px; }
+.jp-list-row small,.jp-billing article small { display: block; font-size: 13px; margin-top: 6px; font-weight: 400; overflow-wrap: anywhere; }
+.jp-list-row small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jp-dashboard .jp-box>.jp-btn { width: 100%; margin-top: 10px; }
+.jp-stage,.jp-chips span { border-radius: 8px; background: #eaf0ff; color: #2040b6; padding: 5px 9px; font-size: 13px; }
+.jp-stage.offer,.jp-stage.applied,.jp-chips span { background: #e3f8f0; color: #096352; }
+.jp-stage.interview { background: #efe9ff; color: #6c32aa; }
+.jp-stage.closed { background: #f0f2f6; color: var(--muted); }
+.jp-overdue,.jp-chips .jp-amber { color: #984b04; background: #fff3dd; border-radius: 8px; padding: 4px 7px; }
+.jp-tools { margin-bottom: 22px; gap: 14px; }
+.jp-tools label { background: white; border: 1px solid #cfd7e6; border-radius: 11px; flex: 1; padding-left: 12px; color: var(--muted); min-width: 0; }
+.jp-tools input { border: 0; padding-left: 0; }
+.jp-tools select { width: auto; }
+.jp-board { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 12px; }
+.jp-lane { padding: 14px 10px; border-radius: 16px; background: #eaf0f8; min-width: 0; }
+.jp-lane h2 { margin: 0 4px 15px; font-size: 15px; }
+.jp-lane h2 i { background: #5a78db; width: 9px; height: 9px; border-radius: 50%; }
+.jp-lane.applied h2 i { background: #149a93; }
+.jp-lane.interview h2 i { background: #9766da; }
+.jp-lane.offer h2 i { background: #20874e; }
+.jp-lane.closed h2 i { background: #8791a4; }
+.jp-lane h2 span { color: var(--muted); margin-left: auto; }
+.jp-lane>small { color: var(--muted); display: block; text-align: center; padding: 20px 0; }
+.jp-card { width: 100%; display: grid; gap: 8px; text-align: left; margin-top: 10px; padding: 15px; overflow-wrap: anywhere; box-shadow: 0 2px 3px #24344307; }
+.jp-card strong { font-size: 16px; }
+.jp-card b,.jp-card small,.jp-card p,.jp-card span { font-size: 13px; margin: 0; line-height: 1.55; font-weight: 450; }
+.jp-card b { color: var(--green2); }
+.jp-card span { width: fit-content; }
+.jp-board.jp-single { grid-template-columns: 1fr; }
+.jp-single .jp-lane { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(235px,100%),1fr)); gap: 12px; }
+.jp-single .jp-lane h2 { grid-column: 1/-1; margin: 4px; }
+.jp-single .jp-card { margin: 0; align-content: start; }
+.jp-editor .jp-dash-grid { align-items: start; }
+.jp-result { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 4px; line-height: 1.7; }
+.jp-result article,.jp-billing article,.jp-mail { background: #f6f8fc; border-radius: 12px; padding: 16px; margin: 12px 0; }
+.jp-result ul,.jp-result ol { padding-left: 22px; }
+.jp-result li { margin-bottom: 10px; }
+.jp-mail summary { cursor: pointer; color: var(--accent); }
+.jp-description { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.jp-billing .jp-consent { margin: 14px 0; }
+.jp-save { margin: 12px 0; }
+.jp-save button { color: var(--accent); font-size: 14px; }
+.app main>section:not(.jp-dashboard,.jp-editor):has(.detail-group) { max-width: 860px; margin: auto; }
+@media(max-width:990px) {
+  .jp-board {grid-template-columns: repeat(3,minmax(0,1fr));}
+  .jp-hero { gap: 24px; }
+  .jp-paper { width: 90%; padding: 18px; }
+  .jp-flight { min-height: 390px; }
+  .jp-hero h1 { font-size: 47px; }
+}
+@media(max-width:780px) {
+  .jp-public { width: calc(100% - 36px); }
+  .jp-hero,.jp-dash-grid,.jp-features { grid-template-columns: 1fr; }
+  .jp-hero { padding: 40px 0 24px; gap: 26px; }
+  .jp-copy>p { max-width: none; font-size: 16px; }
+  .jp-flight { min-height: 345px; }
+  .jp-paper { max-width: 420px; margin-top: 34px; }
+  .jp-route { height: 98%; top: -8px; }
+  .jp-features { gap: 12px; margin-bottom: 24px; }
+  .jp-features article { padding: 21px; }
+  .jp-features article>svg { margin-bottom: 10px; }
+  .jp-public-head nav a:first-child { display: none; }
+  .jp-public-head nav { gap: 14px; }
+  .jp-public-head { min-height: 72px; }
+  .app { padding-inline: 18px; }
+  .app main { padding-top: 26px; }
+  .jp-board { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .jp-box { padding: 19px; }
+  .jp-metrics { gap: 10px; }
+  .jp-metrics button { padding: 15px; }
+}
+@media(max-width:560px) {
+  .jp-columns,.jp-board { grid-template-columns: 1fr; }
+  .jp-public-head nav a:not(.jp-btn),.jp-app-head>div>a,.jp-metrics svg { display: none; }
+  .jp-brand { font-size: 21px; }
+  .jp-copy .jp-actions a { padding: 12px; font-size: 14px; }
+  .jp-copy .jp-actions { gap: 9px; }
+  .jp-preview-item { gap: 9px; padding: 15px 0; }
+  .jp-preview-item i { width: 32px; height: 32px; }
+  .jp-preview-item b { font-size: 14px; }
+  .jp-preview-item small { font-size: 11px; }
+  .jp-paper { padding: 16px 13px 8px; }
+  .jp-hero h1 { font-size: clamp(38px,11vw,50px); }
+  .jp-demo .jp-section-title { display: block; margin-bottom: 8px; }
+  .jp-demo form>.jp-line button { width: 100%; }
+  .jp-footer { gap: 12px; }
+  .jp-footer span { width: 100%; }
+  .jp-section-title { margin-bottom: 18px; }
+  .jp-metrics button { padding: 14px 9px; border-radius: 13px; }
+  .jp-metrics button b { font-size: 27px; }
+  .jp-metrics button span { font-size: 12px; }
+  .jp-tools { flex-wrap: wrap; gap: 10px; }
+  .jp-tools label,.jp-tools select { width: 100%; flex: auto; }
+  .jp-app-head { min-height: 66px; }
+  .jp-app-head button { max-width: 145px; overflow: hidden; }
+  .jp-list-row small { font-size: 12px; }
+  .jp-legal { margin: 32px auto; }
+  .jp-legal .jp-box { margin: 0; }
+  .jp-quiet { padding: 30px 14px; }
+  .jp-editor input[type=date] { appearance: none; }
+  .jp-editor .jp-columns { gap: 16px; }
+  .jp-board .jp-lane:has(>small) { display: none; }
+}
+@media print {
+  body:has(.jp-editor) { background: white; }
+  .jp-editor :is(button,form), .jp-app-head,.bottom-nav,.jp-editor .jp-stack>.jp-box:not(.jp-analysis) { display: none !important; }
+  .jp-editor .jp-dash-grid { display: block; }
+  .jp-editor .jp-box { border: none; padding: 0; }
+  .jp-editor li,.jp-editor article { break-inside: avoid; }
+}
+
+.invite-panel { animation: none; }
+.search-confirm > div:last-child { display: flex; flex-wrap: wrap; }
+.search-confirm > div:last-child button { flex: 1 0 auto; }
+.jp-flight .jp-route { z-index: 1; pointer-events: none; }
+.jp-paper { z-index: 2; }
+@media(max-width:560px) {
+  .jp-flight .jp-route { transform: translateY(-22px); }
+  .jp-demo h2 { text-wrap: balance; }
+  .bulk { gap: 8px; }
+  .bulk button { min-width: 110px; padding-inline: 9px; }
+}
+.jp-check-row { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.jp-check-row span:first-child { flex: 1; }
+.jp-login .jp-consent { display: flex; }
+.jp-hero h1 { letter-spacing: -.025em; }
+
+.jp-offline { max-width: 1180px; margin: auto; padding: 0 26px 55px; }
+.jp-offline .jp-app-head { margin-bottom: 20px; }
+.jp-offline .jp-app-head>div { flex-wrap: wrap; gap: 8px; }
+.jp-offline .jp-demo { margin-top: 30px; }
+.jp-offline details.jp-box { margin: 16px 0 22px; padding: 16px 20px; }
+.jp-offline summary { cursor: pointer; font-weight: 600; line-height: 1.65; }
+.jp-offline details textarea { margin: 15px 0 0; min-height: 125px; }
+.jp-offline .jp-footer { align-items: center; }
+@media (max-width:620px) {
+  .jp-offline { padding: 0 15px 34px; }
+  .jp-offline .jp-app-head { padding: 16px 0; align-items: flex-start; flex-direction: column; }
+}
+@media print {
+  .jp-offline>details, .jp-offline>.jp-footer, .jp-offline>.jp-storage, .jp-offline>.jp-actions { display: none !important; }
+}
+.jp-sharing { margin: 18px 0; padding: 16px; border-radius: 12px; background: var(--soft); }
+.jp-editor .jp-columns > label,.jp-editor .jp-columns > label>* { min-width: 0; }

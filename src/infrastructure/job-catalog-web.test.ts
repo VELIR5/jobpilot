@@ -22,7 +22,7 @@ describe("background web catalog plans", () => {
     expect(JSON.stringify(plans)).not.toContain("server-only-key");
   });
 
-  it("collects hosts from annotations, opened pages, and site operators", () => {
+  it("collects cited and opened hosts, excluding unvisited site operators", () => {
     const hosts = citedHostsFromResponse({
       output: [
         { type: "message", content: [{ type: "output_text", annotations: [{ url: "https://careers.acme.com/job/1" }] }] },
@@ -30,7 +30,7 @@ describe("background web catalog plans", () => {
         { type: "web_search_call", action: { type: "search", query: "site:careers.other.com AI engineer" } },
       ],
     });
-    expect(hosts).toEqual(new Set(["careers.acme.com", "jobs.example.org", "careers.other.com"]));
+    expect(hosts).toEqual(new Set(["careers.acme.com", "jobs.example.org"]));
   });
 
   it("uses Gemini search grounding and resolves cited redirects before verifying a job", async () => {

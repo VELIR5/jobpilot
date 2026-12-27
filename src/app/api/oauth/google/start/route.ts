@@ -6,7 +6,8 @@ import { buildAuthUrl, publicBaseUrl, randomState, redirectUri } from "@/infrast
 export async function GET(request: Request) {
   const base = publicBaseUrl(request);
   const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
-  if (!clientId) return NextResponse.redirect(`${base}/invite?authError=google_unconfigured`);
+  if (!clientId || !process.env.GOOGLE_OAUTH_CLIENT_SECRET || !process.env.JOBPILOT_PUBLIC_URL || !process.env.JOBPILOT_SESSION_SECRET) return NextResponse.redirect(`${base}/invite?authError=google_unconfigured`);
+  if (new URL(request.url).searchParams.get("consent") !== "v1") return NextResponse.redirect(base + "/invite");
   const state = randomState();
   const res = NextResponse.redirect(buildAuthUrl({ clientId, redirectUri: redirectUri(request), state }));
   res.cookies.set("g_oauth_state", state, {

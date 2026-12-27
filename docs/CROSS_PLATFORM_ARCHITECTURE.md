@@ -1,3 +1,5 @@
+ > Historical notes for older releases. For 0.2.0, use the [launch guide](LAUNCH.md) and current README. Direct email sign-in is retired.
+
 # 跨端架构约定
 
 JobPilot 保留现有 H5 登录和页面，同时为微信小程序增加独立展示层。两端不得复制岗位搜索、邮箱核验、匹配评分或邮件投递逻辑。

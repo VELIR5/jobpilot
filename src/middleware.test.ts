@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
+import { gateToken } from "./infrastructure/gate";
 import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
 
@@ -37,12 +38,13 @@ describe("cross-client middleware", () => {
 
   it("keeps the existing browser cookie path unchanged", () => {
     vi.stubEnv("JOBPILOT_SESSION_SECRET", "test-session-secret");
-    const gate = `ok.${createHmac("sha256", "test-session-secret").update("gate-ok").digest("hex")}`;
+    vi.stubEnv("JOBPILOT_ACCESS_PASSWORD_HASH", "a".repeat(64));
+    const gate = gateToken();
     const response = proxy(request("/api/state", { cookies: { jobpilot_gate: gate, jobpilot_session: "user.sig" } }));
     expect(response.status).toBe(200);
   });
 
-  it("rejects forged gate cookies before email-only sign-in", () => {
+  it("rejects forged gate cookies before email sign-in", () => {
     vi.stubEnv("JOBPILOT_SESSION_SECRET", "test-session-secret");
     for (const gate of ["anything", `ok.${"0".repeat(64)}`, "非ASCII伪造标记"]) {
       expect(proxy(request("/api/invite", { cookies: { jobpilot_gate: gate } })).status).toBe(401);

@@ -1,1 +1,19 @@
-<view class="page"><view class="hero"><text class="eyebrow">RESUME</text><text class="title">上传你的简历</text><text class="muted">支持 PDF、DOCX 和 TXT，服务器会按你的账户保存并解析。</text></view><view class="card"><button class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="chooseResume">选择简历文件</button><text wx:if="{{success}}" class="success">{{success}}</text><text wx:if="{{error}}" class="error">{{error}}</text></view></view>
+<view class="page">
+  <view class="hero">
+    <text class="eyebrow">RESUME</text><text class="title">{{resumeId ? '核对简历信息' : '我的简历'}}</text>
+    <text class="muted">支持 5MB 内的 PDF、DOCX 和 TXT。服务器按账户保存和解析，投递时使用原文件。</text>
+    <text wx:if="{{fileName}}" class="muted">{{fileName}}</text>
+  </view>
+  <view class="card">
+    <button disabled="{{busy}}" bindtap="chooseResume">{{fileName ? '更换简历文件' : '选择简历文件'}}</button>
+    <block wx:for="{{fields}}" wx:key="key">
+      <text class="label">{{item.label}}</text>
+      <textarea wx:if="{{item.key === 'summary'}}" class="textarea" maxlength="10000" value="{{item.value}}" data-index="{{index}}" bindinput="edit"/>
+      <input wx:else class="input" maxlength="{{item.key === 'skills' ? 2000 : 256}}" value="{{item.value}}" data-index="{{index}}" bindinput="edit"/>
+    </block>
+    <button wx:if="{{resumeId}}" class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="confirm">确认简历信息</button>
+    <text wx:if="{{error}}" class="error">{{error}}</text>
+    <text wx:if="{{success}}" class="success">{{success}}</text>
+    <button wx:if="{{success}}" class="primary" bindtap="preferences">设置求职偏好</button>
+  </view>
+</view>

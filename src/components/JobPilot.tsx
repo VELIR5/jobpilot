@@ -1,4 +1,10 @@
 "use client";
+import { Dashboard, OpportunityEditor, SaveToBoard, Tracker } from "./Tracker";
+import { Operations } from "./Operations";
+import { AccountTools, Billing } from "./Account";
+import { Brand } from "./Brand";
+import { buildApplicationEmail } from "@/domain/application-email";
+import { Columns3 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EMPTY_MATCH_FILTERS, activeMatchFilterCount, buildMatchesHref, filterMatchResults, paginateMatchResults, parseMatchView, type MatchFilters } from "@/domain/match-filters";
 import {
@@ -95,8 +101,9 @@ function visibleError(error: unknown, fallback = "操作失败，请稍后重试
 async function request(url: string, opts?: RequestInit) {
   let r: Response;
   try {
-    r = await fetch(url, opts);
+    r = await fetch(url, { signal: AbortSignal.timeout(65000), cache: "no-store", ...opts });
   } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") throw new Error("请求超时，请刷新记录，确认结果后再重试。");
     if (error instanceof Error && error.message === "fetch failed")
       throw new Error("无法连接 JobPilot 服务，公网连接可能暂时中断，请稍后重试。");
     throw new Error("网络连接失败，请稍后重试。");
@@ -174,10 +181,7 @@ export default function JobPilot() {
         <button onClick={() => load(true)}>重试</button>
       </main>
     );
-  const currentPath =
-    path === "/" && !state.resume?.confirmed
-      ? state.resume?.versions?.length ? "/onboarding/confirm" : "/onboarding/resume"
-      : path;
+  const currentPath = path;
   const onboarding = currentPath.startsWith("/onboarding");
   let view: React.ReactNode;
   if (currentPath === "/onboarding/resume")
@@ -189,12 +193,18 @@ export default function JobPilot() {
       <Preferences
         state={state}
         go={go}
-        startSearch={() => {
+        startSearch={(preference) => {
+          setState((current: State) => ({ ...current, preference, run: null }));
+          if (!state.resume?.confirmed) { go(state.resume ? "/onboarding/confirm" : "/onboarding/resume"); return; }
           setStartMatchSearch(true);
           go("/matches");
         }}
       />
     );
+  else if (currentPath === "/tracker")
+    view = <Tracker go={go} search={routeSearch} key={routeSearch}/>;
+  else if (currentPath.startsWith("/tracker/"))
+    view = <OpportunityEditor id={currentPath.split("/").pop()!} key={currentPath} resumeReady={!!state.resume?.confirmed} go={go} search={routeSearch}/>;
   else if (currentPath === "/matches")
     view = (
       <Matches
@@ -222,12 +232,16 @@ export default function JobPilot() {
   else if (currentPath === "/applications/confirm")
     view = <ConfirmApplications state={state} go={go} reload={reload} />;
   else if (currentPath === "/applications")
-    view = <Applications state={state} reload={reload} />;
+    view = <Applications state={state} reload={reload} go={go} />;
   else if (currentPath === "/profile")
     view = <ConnectionSettings state={state} go={go} />;
   else view = <Dashboard state={state} go={go} />;
   return (
     <div className={onboarding ? "app onboarding" : "app"}>
+      <header className="jp-app-head"><Brand href="/"/><div>
+        <a href="/plans">功能与价格</a>
+        <button type="button" onClick={() => go("/profile")} aria-label="账户设置"><User size={17}/>{state.user.email.split("@")[0].slice(0, 15)}</button>
+      </div></header>
       {onboarding && <Progress path={currentPath} />}
       <main>{view}</main>
       {!onboarding && <Nav path={currentPath} go={go} />}
@@ -238,7 +252,7 @@ function Progress({ path }: { path: string }) {
   const step = path.includes("resume") ? 1 : path.includes("confirm") ? 2 : 3;
   return (
     <header className="progress">
-      <b>JobPilot</b>
+      <b>简历与匹配</b>
       <span>第 {step} 步，共 3 步</span>
       <div>
         <i style={{ width: `${(step / 3) * 100}%` }} />
@@ -258,13 +272,16 @@ function ResumeConfirm({ state, go, reload }: { state: State; go: any; reload: a
         onClick={() => go("/onboarding/resume")}
       />
     );
-  const parsed = JSON.parse(v.parsedJson);
+  let parsed;
+  try { parsed = JSON.parse(v.parsedJson); } catch { parsed = null; }
+  if (!parsed || typeof parsed !== "object")
+    return <Empty title="简历信息无法读取" action="重新上传" onClick={() => go("/onboarding/resume")}/>;
   return (
     <section>
       <Back onClick={() => go("/onboarding/resume")} />
       <div className="eyebrow">第 2 步</div>
       <h1>确认关键信息</h1>
-      <p className="muted">解析可能遗漏内容，请核对后继续。</p>
+      <p className="muted">请核对技能和经历摘要。这里的修改用于匹配和撰写邮件，发送时仍会附上原始简历文件。</p>
       <form
         className="form-grid"
         onSubmit={async (e) => {
@@ -275,6 +292,7 @@ function ResumeConfirm({ state, go, reload }: { state: State; go: any; reload: a
           obj.graduationYear = Number(obj.graduationYear) || undefined;
           obj.skills = String(obj.skills || "")
             .split(/[，,]/)
+            .map(value => value.trim())
             .filter(Boolean);
           if (busy) return;
           setBusy(true);
@@ -299,7 +317,7 @@ function ResumeConfirm({ state, go, reload }: { state: State; go: any; reload: a
             {l}
             {!parsed[k] && <em>待补充</em>}
             {k === "summary" ? (
-              <textarea name={k} defaultValue={parsed[k]} />
+              <textarea name={k} rows={8} maxLength={10000} defaultValue={parsed[k]} />
             ) : (
               <input
                 name={k}
@@ -316,7 +334,7 @@ function ResumeConfirm({ state, go, reload }: { state: State; go: any; reload: a
     </section>
   );
 }
-function Preferences({ state, go, startSearch }: { state: State; go: any; startSearch: () => void }) {
+function Preferences({ state, go, startSearch }: { state: State; go: any; startSearch: (preference: Record<string, unknown>) => void }) {
   const previous = state.preference || {};
   const [busy, setBusy] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -338,12 +356,12 @@ function Preferences({ state, go, startSearch }: { state: State; go: any; startS
           setSearchError("");
           const d = Object.fromEntries(new FormData(e.currentTarget));
           try {
-            await request("/api/preferences", {
+            const saved = await request("/api/preferences", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(d),
             });
-            startSearch();
+            startSearch(saved);
           } catch (x: any) {
             setSearchError(visibleError(x, "保存求职条件失败"));
           } finally {
@@ -369,7 +387,7 @@ function Preferences({ state, go, startSearch }: { state: State; go: any; startS
               name="city"
               list="popular-cities"
               defaultValue={previous.city || ""}
-              placeholder="不限或输入城市"
+              placeholder="留空不限，多城市用逗号分隔"
             />
             <datalist id="popular-cities">
               {popularCities.map((city) => (
@@ -407,50 +425,6 @@ function Preferences({ state, go, startSearch }: { state: State; go: any; startS
           {busy ? "正在匹配…" : "保存条件并查看岗位"}
         </button>
       </form>
-    </section>
-  );
-}
-function Dashboard({ state, go }: { state: State; go: any }) {
-  if (!state.resume?.confirmed)
-    return (
-      <section>
-        <h1>JobPilot</h1>
-        <Empty
-          title="从简历开始"
-          text="上传并确认简历后，系统才能为你匹配职位。"
-          action="上传简历"
-          onClick={() => go("/onboarding/resume")}
-        />
-      </section>
-    );
-  return (
-    <section>
-      <header className="page-head">
-        <div>
-          <div className="eyebrow">今日求职进度</div>
-          <h1>继续你的求职流程</h1>
-        </div>
-      </header>
-      <div className="summary-band">
-        <b>{state.resume.fileName}</b>
-        <span>简历已确认</span>
-        <button type="button" onClick={() => go("/onboarding/resume")}>
-          更换简历
-        </button>
-      </div>
-      <div className="summary-band">
-        <b>求职需求</b>
-        <span>{state.preference?.rawText || "尚未填写"}</span>
-        <button type="button" onClick={() => go("/onboarding/preferences")}>
-          {state.preference ? "修改并重新匹配" : "填写求职需求"}
-        </button>
-      </div>
-      <button
-        className="primary"
-        onClick={() => go(state.run ? "/matches" : "/onboarding/preferences")}
-      >
-        {state.run ? "查看匹配结果" : "填写求职需求"}
-      </button>
     </section>
   );
 }
@@ -524,7 +498,7 @@ function Matches({ state, setState, reload, go, routeSearch, autoStart, onAutoSt
   const [filtersOpen, setFiltersOpen] = useState(filterCount > 0);
   const [draftFilters, setDraftFilters] = useState<MatchFilters>(view.filters);
   const [confirmSearch, setConfirmSearch] = useState(false);
-  const [searchMessage, setSearchMessage] = useState("");
+  const [preserved, setPreserved] = useState("");
   const [searchFailure, setSearchFailure] = useState("");
   const [selectionFailure, setSelectionFailure] = useState<
     | { kind: "one"; id: string; selected: boolean; message: string }
@@ -602,45 +576,52 @@ function Matches({ state, setState, reload, go, routeSearch, autoStart, onAutoSt
     } finally { setAllPending(false); }
   };
 
-  const runSearch = async () => {
-    setBusy(true); setSearchFailure(""); setSearchMessage("");
+  const runSearch = async (includeSeen = false) => {
+    setBusy(true); setSearchFailure("");
     try {
-      const matchResponse = await request("/api/matches", { method: "POST" });
+      const response = await request(includeSeen ? "/api/matches?includeSeen=1" : "/api/matches", { method: "POST" });
+      setPreserved(response.preserved ? response.warning + " 已保留当前清单。" : "");
       await reload(); go("/matches"); setConfirmSearch(false);
-      if (matchResponse.warning) setSearchMessage(matchResponse.warning);
     } catch (error) { setSearchFailure(visibleError(error, "重新匹配失败")); }
     finally { setBusy(false); }
   };
   useEffect(() => {
     if (!autoStart || autoStartRef.current) return;
-    autoStartRef.current = true; onAutoStartHandled(); void runSearch();
+    autoStartRef.current = true; onAutoStartHandled(); void runSearch(true);
   }, [autoStart, onAutoStartHandled]);
 
   return (
     <section className={selected ? "with-action" : ""}>
       <div className="page-head">
         <div><div className="eyebrow">来自后台岗位库</div><h1>匹配结果</h1></div>
-        <button className="new-search" disabled={busy} onClick={() => setConfirmSearch(true)}>
+        <button className="new-search" disabled={busy || allPending || pendingIds.size > 0 || !state.resume?.confirmed || !state.preference} onClick={() => setConfirmSearch(true)}>
           <RefreshCw className={busy ? "spin" : undefined} /> {busy ? "正在匹配" : "重新匹配"}
         </button>
       </div>
       <CatalogStatusNotice catalog={catalog} />
+      {(!state.resume?.confirmed || !state.preference) && <div className="jp-box">
+        <p>{!state.resume?.confirmed ? "确认简历后即可按技能匹配岗位。" : "填写求职偏好后即可开始匹配。"}</p>
+        <button onClick={() => go(!state.resume?.confirmed ? state.resume ? "/onboarding/confirm" : "/onboarding/resume" : "/onboarding/preferences")}>
+          {!state.resume?.confirmed ? state.resume ? "确认简历" : "上传简历" : "设置求职偏好"}</button>
+      </div>}
+      {preserved && <p role="status" className="inline-notice">{preserved}</p>}
       {confirmSearch && (
         <div className="search-confirm" role="alert">
-          <div><b>根据最新岗位库重新匹配？</b><p>岗位库由后台定时更新，本次只读取本地最新岗位，不会临时联网搜索。</p></div>
-          <div><button type="button" onClick={() => setConfirmSearch(false)}>取消</button><button className="primary" type="button" onClick={() => void runSearch()}>确认并匹配</button></div>
+          <div><b>根据最新岗位库重新匹配？</b><p>可只看新岗位，或重新查看尚未创建投递任务的岗位。有新结果时将替换本轮选择，已收藏职位会保留。</p></div>
+          <div><button type="button" onClick={() => setConfirmSearch(false)}>取消</button><button type="button" disabled={busy} onClick={() => void runSearch(true)}>包含看过的</button><button className="primary" type="button" disabled={busy} onClick={() => void runSearch()}>只看新增</button></div>
         </div>
       )}
       {busy && results.length > 0 && <p className="inline-notice" role="status">正在从岗位库重新匹配；当前结果仍然保留。</p>}
-      {!busy && !state.run?.consumedAt && state.run?.searchWarning && <p className="error">{state.run.searchWarning}</p>}
-      {searchMessage && <p className="inline-notice" role="status">{searchMessage}</p>}
+      {!preserved && !busy && !state.run?.consumedAt && state.run?.searchWarning && <p className="inline-notice">{state.run.searchWarning}</p>}
       {searchFailure && <InlineActionError title="岗位库匹配失败" message={searchFailure} solution="请稍后重试；已有匹配结果不会被清除。" onRetry={() => void runSearch()} busy={busy} />}
       {selectionFailure && <InlineActionError title="岗位选择未保存" message={selectionFailure.message} solution="页面已恢复到保存前状态，可以直接重试。" onRetry={() => selectionFailure.kind === "one" ? void selectOne(selectionFailure.id, selectionFailure.selected) : selectionFailure.clearAll ? void clearSelection() : void selectPage(selectionFailure.selected)} busy={allPending || pendingIds.size > 0} />}
 
-      {busy && !results.length ? (
+      {!state.resume?.confirmed || !state.preference ? null : busy && !results.length ? (
         <div className="empty" role="status" aria-live="polite"><RefreshCw className="spin" aria-hidden="true" /><h2>正在匹配岗位库</h2><p>正在根据已保存的求职条件读取最新岗位，请稍候。</p></div>
       ) : !results.length ? (
-        <Empty title={state.run?.consumedAt ? "本轮岗位已处理完成" : "暂无符合条件的最新岗位"} text={state.run?.consumedAt ? "已投递岗位仍保留在投递记录中。重新匹配会从岗位库读取下一批未处理岗位。" : "请先填写求职需求；岗位库由后台定时更新。"} action={state.run?.consumedAt ? "重新匹配" : "填写求职需求"} onClick={() => state.run?.consumedAt ? setConfirmSearch(true) : go("/onboarding/preferences")} />
+        <Empty title={state.run?.consumedAt ? "本轮岗位已处理完成" : "暂无新增岗位"}
+          text="可以重新查看尚未投递的岗位，或把在其他网站找到的职位加入看板。"
+          action="手动添加职位" onClick={() => go("/tracker/new")} />
       ) : (
         <>
           <div className="list-tools">
@@ -715,7 +696,7 @@ function JobRow({
           </div>
           <strong className="score">{r.score}</strong>
         </div>
-        <p className="evidence">{reasons[0] || mismatch[0] || "信息待确认"}</p>
+        <p className="evidence">{mismatch[0] || reasons.find((reason: string) => !reason.startsWith("城市匹配")) || reasons[0] || "信息待确认"}</p>
         <small>
           {!r.eligible ? "条件不符，仍可手动选择 · " : ""}
           {canAutoEmail
@@ -767,6 +748,8 @@ function MatchDetail({ state, id, go, backHref }: { state: State; id: string; go
         </div>
         <strong className="score large">{r.score}</strong>
       </div>
+      <SaveToBoard source={{ resultId: r.id }} go={go}/>
+      <div className="detail-group"><h2>职位描述</h2><p className="jp-description">{r.job.description}</p></div>
       {groups.map(([title, json]) => (
         <div className="detail-group" key={title}>
           <h2>{title}</h2>
@@ -813,15 +796,32 @@ function MatchDetail({ state, id, go, backHref }: { state: State; id: string; go
     </section>
   );
 }
+function MessagePreview({ state, job }: { state: State; job: { company: string; title: string } }) {
+  const parsed = state.resume?.versions?.[0]?.parsedJson;
+  if (!parsed) return null;
+  let mail;
+  try { mail = buildApplicationEmail(JSON.parse(parsed), job); }
+  catch { return <p role="alert">简历数据异常，请重新确认后再发送。</p>; }
+  return <details className="jp-mail"><summary>查看邮件与附件</summary>
+    <p><b>{mail.subject}</b></p>
+    {state.emailSender?.kind === "resend" && <p>平台会在正文开头注明你的登录邮箱，并密送给你。</p>}
+    <p className="jp-description">{mail.text}</p><p>附件 · {state.resume.fileName}</p>
+  </details>;
+}
+
 function ConfirmApplications({ state, go, reload }: { state: State; go: any; reload: any }) {
   const chosen = state.run?.results?.filter((x: any) => x.selected) || [];
   const needsMatch = !state.resume?.confirmed || state.run?.resumeVersionId !== state.resume.currentVersionId;
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState({ current: 0, total: 0, creating: false });
   const [sendFailure, setSendFailure] = useState("");
+  const [share, setShare] = useState(false);
+  const sendsEmail = state.emailSender?.ready && chosen.some((result: any) =>
+    result.job.applicationType === "verified_email" && result.job.applicationEmail && result.job.source?.verified);
   if (needsMatch && chosen.length)
     return <Empty title="请先确认当前简历并重新匹配" action="返回首页" onClick={() => go("/")} />;
   const sendApplications = async () => {
+    if (sending || (sendsEmail && !share)) return;
     setSending(true);
     setSendFailure("");
     setProgress({ current: 0, total: 0, creating: true });
@@ -834,21 +834,23 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
           confirmations: chosen.map((result: any) => result.confirmationId),
         }),
       });
-      const taskIds = Array.isArray(created.taskIds)
+      const taskIds = state.emailSender?.ready && Array.isArray(created.taskIds)
         ? created.taskIds.filter((taskId: unknown): taskId is string => typeof taskId === "string")
         : [];
       setProgress({ current: 0, total: taskIds.length, creating: false });
       for (let index = 0; index < taskIds.length; index += 1) {
         setProgress({ current: index + 1, total: taskIds.length, creating: false });
-        await request("/api/applications/process", {
+        const processed = await request("/api/applications/process", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id: taskIds[index] }),
         });
+        if (!processed.ok) throw new Error(processed.error || "投递未完成，请查看记录");
       }
       await reload();
       go("/applications");
     } catch (error) {
+      setShare(false);
       setSendFailure(visibleError(error, "投递任务处理失败"));
       await reload();
     } finally {
@@ -861,7 +863,7 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
       <div className="eyebrow">最终确认</div>
       <h1>检查投递清单</h1>
       <p className="muted">
-        确认后会先建立持久化任务，再逐个发送；未处理完的任务会保留，可在投递记录中继续。
+        {!chosen.length ? "选择后可在这里核对申请方式和简历。" : !chosen.some((r: any) => r.job.applicationType === "verified_email" && r.job.source?.verified) ? "这批岗位需要手动申请，确认后请在投递记录中打开招聘入口。" : state.emailSender?.ready ? "确认后，邮件岗位会逐个发送。手动申请岗位请在投递记录中打开招聘入口。" : "当前邮件服务不可用。确认后仅创建任务，请在投递记录中继续处理。"}
       </p>
       {sendFailure && (
         <InlineActionError
@@ -887,6 +889,8 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
                   ? "模拟投递"
                   : "手动申请入口"}
             </p>
+            {r.job.applicationType === "verified_email" && r.job.source?.verified && r.job.applicationEmail &&
+              <MessagePreview state={state} job={r.job}/>}
           </div>
         </div>
       ))}
@@ -894,13 +898,17 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
         <CheckCircle2 />
         <div>
           <b>简历版本</b>
-          <p>{state.resume?.fileName} · 已确认</p>
+          <p>{state.resume?.confirmed ? state.resume.fileName + " · 已确认" : "尚未确认简历"}</p>
         </div>
       </div>
+      {sendsEmail && <label className="jp-consent jp-sharing">
+        <input type="checkbox" checked={share} disabled={sending} onChange={e => setShare(e.target.checked)}/>
+        <span>我已核对收件人和原始附件，同意通过 {state.emailSender.kind === "resend" ? "Resend 代发并密送给我" : "Gmail 发送"}，向清单中的招聘邮箱提供简历和联系方式。<a href="/privacy" target="_blank">隐私说明</a></span>
+      </label>}
       {chosen.length ? (
         <button
           className="primary"
-          disabled={sending}
+          disabled={sending || (sendsEmail && !share)}
           onClick={() => void sendApplications()}
         >
           <span className="loading-label" aria-live="polite">
@@ -909,7 +917,7 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
               ? "正在建立投递任务…"
               : sending && progress.total > 0
                 ? `正在发送 ${progress.current}/${progress.total}…`
-                : "最终确认并开始投递"}
+                : sendsEmail ? "最终确认并开始投递" : "确认创建任务"}
           </span>
         </button>
       ) : (
@@ -949,7 +957,9 @@ function failureHint(t: any): string {
     return "该岗位没有公开投递邮箱，点上方「打开官方申请入口」到官网手动投递。";
   return "";
 }
-function Applications({ state, reload }: { state: State; reload: any }) {
+function Applications({ state, reload, go }: { state: State; reload: any; go: (path: string) => void }) {
+  const [taskQuery, setTaskQuery] = useState("");
+  const [taskStatus, setTaskStatus] = useState("");
   const [taskBusy, setTaskBusy] = useState<string | null>(null);
   const [taskFailure, setTaskFailure] = useState<{ id: string; message: string } | null>(null);
   const [manualTo, setManualTo] = useState("");
@@ -967,7 +977,11 @@ function Applications({ state, reload }: { state: State; reload: any }) {
     kind: "ok" | "error" | "notice";
     message: string;
   } | null>(null);
+  const filteredTasks = state.tasks.filter((t: any) =>
+    (!taskStatus || taskStatus === t.status) &&
+    [t.jobTitle, t.company, t.recipientEmail, t.manualRecipientEmail].join(" ").toLowerCase().includes(taskQuery.trim().toLowerCase()));
   const openManualConfirmation = () => {
+    if (!state.emailSender?.ready) { setManualFeedback({ kind: "error", message: "发信通道尚未就绪，请先在「我的」核对发信方式。" }); return; }
     if (!state.resume?.confirmed || !state.resume.currentVersionId) {
       setManualFeedback({ kind: "error", message: "请先确认当前简历。" });
       return;
@@ -1025,14 +1039,18 @@ function Applications({ state, reload }: { state: State; reload: any }) {
     }
   };
   const processTask = async (task: any, retryFirst: boolean) => {
+    if (taskBusy) return;
+    if (task.adapter === "email" && !window.confirm("确认向 " + (task.manualRecipientEmail || task.recipientEmail || "原收件人") +
+      " 发送任务中的简历《" + (task.resumeName || "原始附件") + "》和联系方式？")) return;
     setTaskBusy(task.id);
     setTaskFailure(null);
     try {
       if (retryFirst) {
+        if (task.errorCode === "DELIVERY_UNKNOWN" && !window.confirm("上次请求可能已发出。请先检查已发送邮件或密送副本。确认仍要重试吗？")) return;
         await request("/api/applications", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: task.id, action: "retry" }),
+          body: JSON.stringify({ id: task.id, action: "retry", acknowledgedUnknown: task.errorCode === "DELIVERY_UNKNOWN" }),
         });
       }
       const result = await request("/api/applications/process", {
@@ -1050,18 +1068,18 @@ function Applications({ state, reload }: { state: State; reload: any }) {
       setTaskBusy(null);
     }
   };
-  const switchToManual = async (task: any) => {
+  const changeTask = async (task: any, action: "manual" | "cancel") => {
     setTaskBusy(task.id);
     setTaskFailure(null);
     try {
       await request("/api/applications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: task.id, action: "manual" }),
+        body: JSON.stringify({ id: task.id, action }),
       });
       await reload();
     } catch (error) {
-      setTaskFailure({ id: task.id, message: visibleError(error, "切换为手动处理失败") });
+      setTaskFailure({ id: task.id, message: visibleError(error, "任务状态更新失败") });
     } finally {
       setTaskBusy(null);
     }
@@ -1078,16 +1096,16 @@ function Applications({ state, reload }: { state: State; reload: any }) {
         <div className="form-grid">
           <label>
             收件邮箱
-            <input type="email" placeholder="hr@company.com" value={manualTo} onChange={(e) => setManualTo(e.target.value)} />
+            <input type="email" maxLength={254} placeholder="hr@company.com" value={manualTo} onChange={(e) => setManualTo(e.target.value)} />
           </label>
           <div className="two">
             <label>
               公司（选填）
-              <input value={manualCompany} onChange={(e) => setManualCompany(e.target.value)} placeholder="公司名称" />
+              <input maxLength={160} value={manualCompany} onChange={(e) => setManualCompany(e.target.value)} placeholder="公司名称" />
             </label>
             <label>
               岗位（选填）
-              <input value={manualTitle} onChange={(e) => setManualTitle(e.target.value)} placeholder="岗位名称" />
+              <input maxLength={160} value={manualTitle} onChange={(e) => setManualTitle(e.target.value)} placeholder="岗位名称" />
             </label>
           </div>
           <button className="primary" type="button" disabled={manualBusy} onClick={openManualConfirmation}>
@@ -1100,6 +1118,8 @@ function Applications({ state, reload }: { state: State; reload: any }) {
             <div className="manual-confirm" role="alertdialog" aria-modal="true" aria-label="确认手动投递">
               <b>确认发送简历</b>
               <p>将向 <strong>{manualConfirmation.to}</strong> 发送简历《{manualConfirmation.fileName}》，并创建可追溯的投递记录。</p>
+              <p>确认即同意通过 {state.emailSender?.kind === "resend" ? "Resend 代发并密送给你" : "Gmail 发送"}，向该邮箱提供原始附件和联系方式。</p>
+              <MessagePreview state={state} job={manualConfirmation}/>
               <div className="manual-confirm-actions">
                 <button type="button" disabled={manualBusy} onClick={() => setManualConfirmation(null)}>取消</button>
                 <button className="primary" type="button" disabled={manualBusy} onClick={() => void confirmManualSend()}>
@@ -1131,7 +1151,15 @@ function Applications({ state, reload }: { state: State; reload: any }) {
         />
       ) : (
         <div className="task-list">
-          {state.tasks.map((t: any) => (
+          <div className="jp-tools">
+            <label><Search size={17}/><input type="search" value={taskQuery} onChange={e => setTaskQuery(e.target.value)} placeholder="搜索公司、职位或收件人" aria-label="搜索投递记录"/></label>
+            <select value={taskStatus} onChange={e => setTaskStatus(e.target.value)} aria-label="投递状态">
+              <option value="">全部状态 · {state.tasks.length}</option>
+              {Object.keys(statusText).map(s => <option key={s} value={s}>{statusText[s]}</option>)}
+            </select>
+          </div>
+          {!filteredTasks.length && <p role="status">没有符合筛选条件的投递记录。</p>}
+          {filteredTasks.map((t: any) => (
             <article className="task" key={t.id}>
               <div>
                 <b>{t.jobTitle || `任务 ${t.id.slice(-6)}`}</b>
@@ -1152,16 +1180,22 @@ function Applications({ state, reload }: { state: State; reload: any }) {
               <p>
                 {t.errorSummary || t.history.at(-1)?.reason || "状态已更新"}
               </p>
+              <details className="jp-mail"><summary>处理历史 · {t.history.length}</summary>
+                {t.history.map((event: any) => <p key={event.id}>{new Date(event.createdAt).toLocaleString("zh-CN")} · {event.reason}</p>)}
+              </details>
               {t.status === "SUCCESS" && t.providerReference && (
                 <p className="task-hint">邮件服务回执已保存；“成功”表示服务已接收请求，不代表对方已阅读或回复。</p>
               )}
+              {t.resumeName && <p>投递简历 · {t.resumeName}</p>}
+              {(t.manualRecipientEmail || t.recipientEmail) && <p>收件人 · {t.manualRecipientEmail || t.recipientEmail}</p>}
+              <SaveToBoard source={{ taskId: t.id }} go={go}/>
               {failureHint(t) && <p className="task-hint">{failureHint(t)}</p>}
               {taskFailure?.id === t.id && (
                 <InlineActionError
                   title="任务处理失败"
                   message={taskFailure?.message || "任务处理失败"}
                   solution="任务状态已保留。请先按上方提示检查，再决定是否重试。"
-                  onRetry={() => void processTask(t, t.status !== "WAITING")}
+                  onRetry={() => void reload()}
                   busy={taskBusy === t.id}
                 />
               )}
@@ -1196,6 +1230,7 @@ function Applications({ state, reload }: { state: State; reload: any }) {
                       </span>
                     </button>
                   )}
+                  {t.status === "WAITING" && <button disabled={taskBusy === t.id} onClick={() => void changeTask(t, "cancel")}>取消投递</button>}
                   {t.status === "PROCESSING" && (
                     <button type="button" disabled>
                       <span className="loading-label"><RefreshCw className="spin" />正在处理中…</span>
@@ -1204,7 +1239,7 @@ function Applications({ state, reload }: { state: State; reload: any }) {
                   {["FAILED", "WAITING"].includes(t.status) && (
                     <button
                       disabled={taskBusy === t.id}
-                      onClick={() => void switchToManual(t)}
+                      onClick={() => void changeTask(t, "manual")}
                     >
                       转为手动处理
                     </button>
@@ -1222,6 +1257,7 @@ function Nav({ path, go }: { path: string; go: (path: string) => void }) {
   const items = [
     [/^\/$/, "/", Home, "首页"],
     [/^\/matches/, "/matches", Search, "匹配"],
+    [/^\/tracker/, "/tracker", Columns3, "看板"],
     [/^\/applications/, "/applications", Send, "投递"],
     [/^\/profile/, "/profile", User, "我的"],
   ] as any[];
@@ -1230,6 +1266,7 @@ function Nav({ path, go }: { path: string; go: (path: string) => void }) {
       {items.map(([re, to, Icon, label]) => (
         <a
           key={to}
+          aria-current={re.test(path) ? "page" : undefined}
           className={re.test(path) ? "active" : ""}
           href={to}
           onClick={(event) => {
@@ -1280,6 +1317,7 @@ function ImprovedResumeUpload({ go, reload }: { go: (path: string) => void; relo
     <section>
       <div className="eyebrow">第 1 步</div>
       <h1>上传你的简历</h1>
+      <p className="muted">点击上传后，简历会保存在服务器，并用于解析和岗位匹配。请移除证件号码等不必要的信息。<a href="/privacy" target="_blank">了解数据处理方式</a></p>
       <p className="muted">
         支持可复制文字的 PDF、DOCX 或 TXT，文件不超过 5MB。
       </p>
@@ -1337,6 +1375,7 @@ function ImprovedResumeUpload({ go, reload }: { go: (path: string) => void; relo
 function ConnectionSettings({ state, go }: { state: State; go: any }) {
   const sender = state.emailSender || {};
   const catalog = state.catalog || {};
+  const [logoutError, setLogoutError] = useState("");
   const [binding, setBinding] = useState("");
   const [generating, setGenerating] = useState(false);
   useEffect(() => {
@@ -1353,17 +1392,24 @@ function ConnectionSettings({ state, go }: { state: State; go: any }) {
         <button
           type="button"
           onClick={async () => {
-            await fetch("/api/invite", { method: "DELETE" });
-            location.href = "/invite";
+            try {
+              const response = await fetch("/api/invite", { method: "DELETE" });
+              if (response.ok || response.status === 401) { location.replace("/welcome"); return; }
+            } catch { /* Preserve the session on network failure. */ }
+            setLogoutError("退出失败，请检查网络后重试。");
           }}
         >
           退出登录
         </button>
+        {logoutError && <p role="alert">{logoutError}</p>}
         <p className="muted">
-          使用共享访问密码进入本站。直接输入邮箱登录时，系统不会验证邮箱所有权。
+          使用邮箱验证码或已验证的 Google 账户登录。
         </p>
       </div>
-      <div className="detail-group">
+      {state.operatorAccess && <Operations/>}
+      <Billing/>
+      <AccountTools email={state.user.email}/>
+      {state.wechatConfigured && <div className="detail-group">
         <h2>微信小程序</h2>
         <p className="muted">首次绑定时，将一次性绑定码复制到你自己的小程序。5 分钟内有效，重新生成后旧码失效。</p>
         <button type="button" disabled={generating} onClick={async () => {
@@ -1379,7 +1425,7 @@ function ConnectionSettings({ state, go }: { state: State; go: any }) {
           }
         }}>{generating ? "正在生成…" : "生成绑定码"}</button>
         {binding && <p role="status"><code className="binding-code">{binding}</code></p>}
-      </div>
+      </div>}
       <div className="detail-group">
         <h2>当前简历</h2>
         <p>{state.resume?.fileName || "尚未上传"}</p>
@@ -1414,7 +1460,7 @@ function ConnectionSettings({ state, go }: { state: State; go: any }) {
               投递会从 <strong>{state.user.email}</strong> 直接发出，并保存在 Gmail 的“已发送”中，因此不会额外密送给自己。
             </p>
             <div className="oauth-connect">
-              <a className="oauth-btn" href="/api/oauth/google/start">重新连接 Gmail</a>
+              <a className="oauth-btn" href="/api/oauth/google/start?consent=v1">重新连接 Gmail</a>
             </div>
           </>
         ) : sender.kind === "resend" ? (
@@ -1429,7 +1475,7 @@ function ConnectionSettings({ state, go }: { state: State; go: any }) {
             <p className="error" role="alert">{sender.error || "发信服务暂不可用，请联系站点管理员"}</p>
             {state.loginProvider === "google" && (
               <div className="oauth-connect">
-                <a className="oauth-btn" href="/api/oauth/google/start">重新连接 Gmail</a>
+                <a className="oauth-btn" href="/api/oauth/google/start?consent=v1">重新连接 Gmail</a>
               </div>
             )}
           </>

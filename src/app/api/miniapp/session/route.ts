@@ -18,8 +18,8 @@ export async function POST(request: Request) {
     endpoint.search = new URLSearchParams({ appid: appId, secret: appSecret, js_code: parsed.data.code, grant_type: "authorization_code" }).toString();
     const wx = await (await fetch(endpoint, { signal: AbortSignal.timeout(10_000), cache: "no-store" })).json() as { openid?: string; unionid?: string; errcode?: number };
     if (!wx.openid) return Response.json({ error: "微信登录校验失败", code: "UNAUTHENTICATED", retryable: false }, { status: 401 });
-    const existing = one<{ userId: string }>("SELECT userId FROM miniapp_accounts WHERE openid=?", wx.openid);
-    if (!existing) return Response.json({ ok: false, needsBinding: true, bindingToken: createMiniappBindingToken(wx.openid) }, { status: 200 });
+    const existing = one<{ userId: string }>("SELECT m.userId FROM miniapp_accounts m JOIN user_settings u ON u.userId=m.userId AND u.key='verifiedMiniapp' AND u.value=m.openid WHERE m.openid=?", wx.openid);
+    if (!existing) return Response.json({ ok: false, needsBinding: true, bindingToken: createMiniappBindingToken(wx.openid) }, { status: 200, headers: { "Cache-Control": "no-store" } });
     return Response.json({ ok: true, token: createBearerSession(existing.userId) });
   } catch { return Response.json({ error: "微信登录服务暂时不可用", code: "UPSTREAM_UNAVAILABLE", retryable: true }, { status: 503 }); }
 }
@@ -34,6 +34,8 @@ export async function PUT(request: Request) {
   if (!parsed.success) return Response.json({ error: "请使用网页端生成的 16 位绑定码", code: "VALIDATION_ERROR" }, { status: 400 });
   const openid = verifyMiniappBindingToken(parsed.data.bindingToken);
   if (!openid) return Response.json({ error: "微信会话已过期，请重新登录", code: "UNAUTHENTICATED" }, { status: 401 });
+  if (!process.env.WECHAT_MINIAPP_APP_ID || !process.env.WECHAT_MINIAPP_APP_SECRET)
+    return Response.json({ error: "微信登录尚未配置" }, { status: 503 });
   const hash = createHash("sha256").update(parsed.data.code).digest("hex");
   const userId = transaction(() => {
     const user = one<{ id: string; email: string }>(
@@ -43,11 +45,17 @@ export async function PUT(request: Request) {
     );
     if (!user) return null;
     const timestamp = now();
+    // Legacy links were established by entering an email. Only rebind this verified web account.
+    const other = one("SELECT userId FROM miniapp_accounts WHERE openid=? AND userId<>?", openid, user.id);
+    if (other) return null;
+    if (one("SELECT 1 FROM user_settings WHERE userId=? AND key='verifiedMiniapp'", user.id)) return null;
+    run("DELETE FROM miniapp_accounts WHERE userId=?", user.id);
     const result = run(
       `INSERT OR IGNORE INTO miniapp_accounts(openid,emailUserId,userId,createdAt,updatedAt)
        VALUES(?,?,?,?,?)`, openid, user.email, user.id, timestamp, timestamp,
     );
-    if (!result.changes) return null;
+    if (!result.changes) throw new Error("Binding conflict");
+    run("INSERT INTO user_settings VALUES(?,?,?,?)", user.id, "verifiedMiniapp", openid, timestamp);
     run("DELETE FROM user_settings WHERE userId=? AND key='miniappBinding'", user.id);
     return user.id;
   });

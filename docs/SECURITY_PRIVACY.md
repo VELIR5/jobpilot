@@ -1,3 +1,5 @@
+ > Historical notes for older releases. For 0.2.0, use the [launch guide](LAUNCH.md) and current README. Direct email sign-in is retired.
+
 # Security and Privacy
 
 - Resumes, uploads, SQLite databases, logs, test artifacts, `.env`, and local configuration are ignored by Git.

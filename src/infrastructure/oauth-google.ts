@@ -9,10 +9,7 @@ export const GOOGLE_SCOPES = ["openid", "email", "https://www.googleapis.com/aut
 export function publicBaseUrl(request: Request) {
   const envUrl = process.env.JOBPILOT_PUBLIC_URL;
   if (envUrl) return envUrl.replace(/\/$/, "");
-  const url = new URL(request.url);
-  const proto = request.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
-  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
-  return `${proto}://${host}`;
+  return new URL(request.url).origin;
 }
 
 export function redirectUri(request: Request) {
@@ -54,15 +51,16 @@ export async function exchangeCode(params: { code: string; clientId: string; cli
   }
 }
 
-// Read the verified email out of Google's id_token. The token came straight from Google's token endpoint
-// over TLS in the code-exchange response, so we decode (not re-verify) its payload.
-export function emailFromIdToken(idToken?: string): string | null {
+export async function emailFromIdToken(idToken: string | undefined, audience: string) {
   if (!idToken) return null;
-  const part = idToken.split(".")[1];
-  if (!part) return null;
   try {
-    const json = JSON.parse(Buffer.from(part.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
-    return typeof json.email === "string" ? json.email.toLowerCase() : null;
+    const { OAuth2Client } = await import("google-auth-library");
+    const ticket = await new OAuth2Client().verifyIdToken({ idToken, audience });
+    const claims = ticket.getPayload();
+    if (!claims?.email_verified || !claims.email) return null;
+    // Require an authoritative mailbox provider for email-based account linking.
+    if (!claims.email.toLowerCase().endsWith("@gmail.com") && !claims.hd) return null;
+    return claims.email.toLowerCase();
   } catch {
     return null;
   }

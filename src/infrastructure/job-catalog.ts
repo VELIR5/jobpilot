@@ -123,7 +123,15 @@ function stripMarkup(value: string) {
 }
 
 function cleanUrl(value: string) {
-  return value.replace(/[?#].*$/, "").replace(/\/$/, "");
+  try {
+    const url = new URL(value);
+    url.hash = "";
+    for (const name of [...url.searchParams.keys()]) {
+      if (/^(utm_.*|gclid|fbclid)$/i.test(name)) url.searchParams.delete(name);
+    }
+    url.searchParams.sort();
+    return url.href.replace(/\/$/, "");
+  } catch { return value; }
 }
 
 function sourceIdFor(config: CatalogFeedConfig, sourceUrl: string) {
@@ -144,6 +152,7 @@ function normalizeCatalogItem(raw: RawCatalogItem, config: CatalogFeedConfig): N
   const sourceUrl = cleanText(raw.sourceUrl, 2000);
   const applicationUrl = cleanText(raw.applicationUrl || sourceUrl, 2000);
   if (title.length < 2 || company.length < 2 || city.length < 2 || description.length < 20) return null;
+  if (raw.expiresAt && !normalizeCatalogDate(raw.expiresAt)) return null;
   if (!isSafeConfiguredUrl(sourceUrl) || !isSafeConfiguredUrl(applicationUrl)) return null;
   const graduationYear = Number.parseInt(String(raw.graduationYear || ""), 10);
   const item: NormalizedCatalogJob = {
@@ -189,31 +198,38 @@ function catalogSourceEvidence(job: NormalizedCatalogJob, config: CatalogFeedCon
 }
 
 async function readBounded(response: Response, maxBytes: number) {
-  if (!response.body) return (await response.text()).slice(0, maxBytes);
+  if (!response.body) return "";
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const chunks: string[] = [];
   let bytes = 0;
   try {
-    while (bytes < maxBytes) {
+    while (true) {
       const next = await reader.read();
       if (next.done) break;
-      const remaining = Math.min(next.value.byteLength, maxBytes - bytes);
-      bytes += remaining;
-      chunks.push(decoder.decode(next.value.slice(0, remaining), { stream: bytes < maxBytes }));
-      if (remaining < next.value.byteLength) break;
+      bytes += next.value.byteLength;
+      if (bytes > maxBytes) throw new Error("岗位源响应超过大小限制");
+      chunks.push(decoder.decode(next.value, { stream: true }));
     }
-    return chunks.join("");
+    return chunks.join("") + decoder.decode();
   } finally {
     await reader.cancel().catch(() => undefined);
   }
+}
+
+function validatedFeeds(input: unknown) {
+  const entries = Array.isArray(input) ? input : (input as { feeds?: unknown })?.feeds;
+  const feeds = normalizeFeedConfigs(input);
+  if (!Array.isArray(entries) || entries.length !== feeds.length)
+    throw new Error("岗位源配置无效");
+  return feeds;
 }
 
 async function loadConfiguredFeeds(env: Record<string, string | undefined> = process.env) {
   const inline = env.JOBPILOT_JOB_FEEDS?.trim();
   if (inline) {
     try {
-      return normalizeFeedConfigs(JSON.parse(inline));
+      return validatedFeeds(JSON.parse(inline));
     } catch {
       throw new Error("岗位源配置无效");
     }
@@ -221,7 +237,7 @@ async function loadConfiguredFeeds(env: Record<string, string | undefined> = pro
   const configuredPath = path.join(process.cwd(), "config", "job-feeds.json");
   try {
     const content = await readFile(path.resolve(configuredPath), "utf8");
-    return normalizeFeedConfigs(JSON.parse(content));
+    return validatedFeeds(JSON.parse(content));
   } catch (error: any) {
     if (error?.code === "ENOENT") return [];
     throw new Error("岗位源配置无效");
@@ -252,14 +268,18 @@ async function fetchFeed(
       cache: "no-store",
       signal: AbortSignal.timeout(settings.requestTimeoutMs),
     });
+    if (response.status === 304) {
+      if (!previous?.etag && !previous?.lastModified) throw new Error("岗位源未提供有效缓存依据");
+      return { notModified: true, items: [] as RawCatalogItem[], response };
+    }
     if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => undefined);
       const location = response.headers.get("location");
       if (!location || redirects === 3) throw new Error("岗位源重定向次数过多或缺少目标地址");
       currentUrl = new URL(location, currentUrl).toString();
       if (!(await isPublicConfiguredUrl(currentUrl))) throw new Error("岗位源重定向到了不安全地址");
       continue;
     }
-    if (response.status === 304) return { notModified: true, items: [] as RawCatalogItem[], response };
     if (!response.ok) throw new Error(`岗位源返回 HTTP ${response.status}`);
     const contentLength = Number.parseInt(response.headers.get("content-length") || "", 10);
     if (Number.isFinite(contentLength) && contentLength > settings.maxFeedBytes)
@@ -470,7 +490,8 @@ function updateSourceNotModified(config: CatalogFeedConfig, checkedAt: string) {
     checkedAt,
     config.id,
   );
-  run("UPDATE jobs SET lastSeenAt=?,lastCheckedAt=? WHERE catalogSourceKey=? AND catalogState='active'", checkedAt, checkedAt, config.id);
+  run(`UPDATE jobs SET lastSeenAt=?,lastCheckedAt=? WHERE catalogSourceKey=? AND catalogState='active'
+    AND lastSeenAt=(SELECT MAX(lastSeenAt) FROM jobs WHERE catalogSourceKey=?)`, checkedAt, checkedAt, config.id, config.id);
 }
 
 function updateSourceFailure(config: CatalogFeedConfig, checkedAt: string, error: string) {
@@ -587,38 +608,6 @@ export async function refreshJobCatalog(options: {
     return summary;
   }
   const enabledFeeds = configuredSources.filter((feed) => feed.enabled);
-  transaction(() => {
-    for (const feed of configuredSources) {
-      run(
-        `INSERT INTO catalog_sources(id,kind,name,url,official,enabled,updatedAt)
-         VALUES(?,?,?,?,?,?,?)
-         ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,name=excluded.name,url=excluded.url,
-         official=excluded.official,enabled=excluded.enabled,updatedAt=excluded.updatedAt`,
-        feed.id,
-        feed.kind,
-        feed.name,
-        feed.url,
-        feed.official ? 1 : 0,
-        feed.enabled ? 1 : 0,
-        startedAt,
-      );
-    }
-    if (configuredSources.length) {
-      const placeholders = configuredSources.map(() => "?").join(",");
-      run(`UPDATE catalog_sources SET enabled=0,updatedAt=? WHERE id NOT IN (${placeholders})`, startedAt, ...configuredSources.map((feed) => feed.id));
-    } else {
-      run("UPDATE catalog_sources SET enabled=0,updatedAt=?", startedAt);
-    }
-  });
-  if (!enabledFeeds.length) {
-    const summary: RefreshSummary = {
-      runId, status: "disabled", startedAt, finishedAt: new Date().toISOString(),
-      sourceCount: configuredSources.length, fetchedCount: 0, acceptedCount: 0, rejectedCount: 0,
-      expiredCount: 0, errors: [],
-    };
-    catalogRunRecord(summary);
-    return summary;
-  }
   const owner = options.owner || `catalog-${process.pid}-${Math.random().toString(36).slice(2)}`;
   if (!transaction(() => acquireLease(owner, at))) {
     return {
@@ -627,12 +616,57 @@ export async function refreshJobCatalog(options: {
       rejectedCount: 0, expiredCount: 0, errors: ["已有岗位库刷新任务正在运行"],
     };
   }
-  const fetchImpl = options.fetchImpl || fetch;
-  let fetchedCount = 0;
-  let acceptedCount = 0;
-  let rejectedCount = 0;
-  const errors: string[] = [];
+  const renew = setInterval(() => {
+    try {
+      run("UPDATE catalog_locks SET leaseUntil=?,updatedAt=? WHERE name=? AND owner=?",
+        new Date(Date.now() + LOCK_LEASE_MS).toISOString(), new Date().toISOString(), LOCK_NAME, owner);
+    } catch { console.error("[JobPilot] catalog lease renewal unavailable"); }
+  }, LOCK_LEASE_MS / 3);
+  renew.unref();
   try {
+    transaction(() => {
+      for (const feed of configuredSources) {
+        run(`UPDATE jobs SET catalogState='expired' WHERE catalogSourceKey=? AND EXISTS(
+          SELECT 1 FROM catalog_sources WHERE id=? AND (url<>? OR official<>? OR kind<>?))`,
+          feed.id, feed.id, feed.url, feed.official ? 1 : 0, feed.kind);
+        run(
+          `INSERT INTO catalog_sources(id,kind,name,url,official,enabled,updatedAt)
+           VALUES(?,?,?,?,?,?,?)
+           ON CONFLICT(id) DO UPDATE SET
+           etag=CASE WHEN catalog_sources.url=excluded.url AND catalog_sources.official=excluded.official THEN catalog_sources.etag END,
+           lastModified=CASE WHEN catalog_sources.url=excluded.url AND catalog_sources.official=excluded.official THEN catalog_sources.lastModified END,
+           kind=excluded.kind,name=excluded.name,url=excluded.url,
+           official=excluded.official,enabled=excluded.enabled,updatedAt=excluded.updatedAt`,
+          feed.id,
+          feed.kind,
+          feed.name,
+          feed.url,
+          feed.official ? 1 : 0,
+          feed.enabled ? 1 : 0,
+          startedAt,
+        );
+      }
+      if (configuredSources.length) {
+        const placeholders = configuredSources.map(() => "?").join(",");
+        run(`UPDATE catalog_sources SET enabled=0,updatedAt=? WHERE id NOT IN (${placeholders})`, startedAt, ...configuredSources.map((feed) => feed.id));
+      } else {
+        run("UPDATE catalog_sources SET enabled=0,updatedAt=?", startedAt);
+      }
+    });
+    if (!enabledFeeds.length) {
+      const summary: RefreshSummary = {
+        runId, status: "disabled", startedAt, finishedAt: new Date().toISOString(),
+        sourceCount: configuredSources.length, fetchedCount: 0, acceptedCount: 0, rejectedCount: 0,
+        expiredCount: 0, errors: [],
+      };
+      catalogRunRecord(summary);
+      return summary;
+    }
+    const fetchImpl = options.fetchImpl || fetch;
+    let fetchedCount = 0;
+    let acceptedCount = 0;
+    let rejectedCount = 0;
+    const errors: string[] = [];
     const publicFeeds = feeds.filter((feed) => feed.enabled);
     const webTasks = webPlans.filter(({ source }) => source.enabled);
     const tasks = [
@@ -694,6 +728,7 @@ export async function refreshJobCatalog(options: {
     catalogRunRecord(summary);
     return summary;
   } finally {
+    clearInterval(renew);
     releaseLease(owner);
   }
 }
@@ -716,7 +751,7 @@ export function getCatalogStatus(at = new Date()): CatalogStatus {
   const pendingWebSourceCount = plannedWebSources.filter((id) => !persistedWebSources.has(id)).length;
   const activeJobCount = Number(one<{ count: number }>("SELECT COUNT(*) count FROM jobs WHERE catalogState='active'")?.count || 0);
   const freshJobCount = Number(one<{ count: number }>(
-    "SELECT COUNT(*) count FROM jobs WHERE catalogState='active' AND lastSeenAt>=? AND (expiresAt IS NULL OR expiresAt>?)",
+    "SELECT COUNT(*) count FROM jobs WHERE catalogState='active' AND lastSeenAt>=? AND (expiresAt IS NULL OR expiresAt>?) AND EXISTS(SELECT 1 FROM catalog_sources cs WHERE cs.id=jobs.catalogSourceKey AND cs.enabled=1)",
     freshnessCutoff(at, settings.staleAfterHours),
     at.toISOString(),
   )?.count || 0);
@@ -791,12 +826,14 @@ export function searchCatalogJobs(query: CatalogSearchQuery) {
     settings.maxActiveJobs,
   );
   const jobs: CatalogMatchJob[] = [];
+  let previouslySeen = 0;
   const seen = new Set<string>();
   for (const row of rows) {
+    if (query.city && !sameCity(row.city, query.city)) continue;
     const job = rowToCatalogJob(row);
-    if (query.city && !sameCity(job.city, query.city)) continue;
-    if (excludedUrls.has(cleanUrl(job.source.url)) || excludedUrls.has(cleanUrl(job.applicationUrl))) continue;
-    if (excludedFingerprints.has(job.jobFingerprint) || seen.has(job.jobFingerprint)) continue;
+    if ((excludedUrls.size && (excludedUrls.has(cleanUrl(job.source.url)) || excludedUrls.has(cleanUrl(job.applicationUrl)))) ||
+        excludedFingerprints.has(job.jobFingerprint)) { previouslySeen++; continue; }
+    if (seen.has(job.jobFingerprint)) continue;
     seen.add(job.jobFingerprint);
     jobs.push(job);
   }
@@ -804,6 +841,7 @@ export function searchCatalogJobs(query: CatalogSearchQuery) {
   let warning: string | undefined;
   if (!catalog.configured) warning = "岗位库尚未配置公开岗位数据源，后台刷新暂未启用。";
   else if (!catalog.freshJobCount) warning = "岗位库目前没有新鲜岗位，后台会按计划继续更新，请稍后再试。";
+  else if (!jobs.length && previouslySeen) warning = "符合条件的岗位都已展示，可以重新查看或等待岗位库更新。";
   else if (!jobs.length) warning = query.city
     ? `岗位库中暂时没有符合“${query.city}”的最新岗位，请稍后再试。`
     : "岗位库中暂时没有符合当前条件的最新岗位，请稍后再试。";
@@ -813,6 +851,6 @@ export function searchCatalogJobs(query: CatalogSearchQuery) {
     mode: "catalog" as const,
     fetchedAt: at.toISOString(),
     warning,
-    catalog,
+    catalog: { ...catalog, lastError: null },
   };
 }

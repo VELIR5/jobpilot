@@ -1,3 +1,5 @@
+ > Historical notes for older releases. For 0.2.0, use the [launch guide](LAUNCH.md) and current README. Direct email sign-in is retired.
+
 # Implementation Plan
 
 - M0: specifications, state model, security and acceptance criteria.

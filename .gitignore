@@ -21,3 +21,11 @@ output/
 *.tsbuildinfo
 prisma/data/
 config/job-feeds.json
+
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+miniapp/project.private.config.json
