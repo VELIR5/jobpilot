@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useRef, useState } from "react";
 
 export async function api<T>(path: string, method = "GET", data?: unknown): Promise<T> {
   const response = await fetch(path, { method, cache: "no-store", signal: AbortSignal.timeout(20000),
@@ -10,11 +10,14 @@ export async function api<T>(path: string, method = "GET", data?: unknown): Prom
   return result as T;
 }
 
+export const DataClient = createContext(api);
+
 export function message(error: unknown) {
   return error instanceof Error && error.name === "Error" ? error.message : "网络连接异常，请稍后重试";
 }
 
 export function useResource<T>(path: string) {
+  const client = useContext(DataClient);
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
   const sequence = useRef(0);
@@ -22,10 +25,10 @@ export function useResource<T>(path: string) {
     const current = ++sequence.current;
     setError("");
     try {
-      const value = await api<T>(path);
+      const value = await client<T>(path);
       if (current === sequence.current) setData(value);
     } catch (e) { if (current === sequence.current) setError(message(e)); }
-  }, [path]);
+  }, [path, client]);
   useEffect(() => {
     setData(null);
     void reload();

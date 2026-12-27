@@ -815,9 +815,13 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState({ current: 0, total: 0, creating: false });
   const [sendFailure, setSendFailure] = useState("");
+  const [share, setShare] = useState(false);
+  const sendsEmail = state.emailSender?.ready && chosen.some((result: any) =>
+    result.job.applicationType === "verified_email" && result.job.applicationEmail && result.job.source?.verified);
   if (needsMatch && chosen.length)
     return <Empty title="请先确认当前简历并重新匹配" action="返回首页" onClick={() => go("/")} />;
   const sendApplications = async () => {
+    if (sending || (sendsEmail && !share)) return;
     setSending(true);
     setSendFailure("");
     setProgress({ current: 0, total: 0, creating: true });
@@ -846,6 +850,7 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
       await reload();
       go("/applications");
     } catch (error) {
+      setShare(false);
       setSendFailure(visibleError(error, "投递任务处理失败"));
       await reload();
     } finally {
@@ -858,7 +863,7 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
       <div className="eyebrow">最终确认</div>
       <h1>检查投递清单</h1>
       <p className="muted">
-        {state.emailSender?.ready ? "确认后，邮件岗位会逐个发送。手动申请岗位请在投递记录中打开招聘入口。" : "当前邮件服务不可用。确认后仅创建任务，请在投递记录中继续处理。"}
+        {!chosen.length ? "选择后可在这里核对申请方式和简历。" : !chosen.some((r: any) => r.job.applicationType === "verified_email" && r.job.source?.verified) ? "这批岗位需要手动申请，确认后请在投递记录中打开招聘入口。" : state.emailSender?.ready ? "确认后，邮件岗位会逐个发送。手动申请岗位请在投递记录中打开招聘入口。" : "当前邮件服务不可用。确认后仅创建任务，请在投递记录中继续处理。"}
       </p>
       {sendFailure && (
         <InlineActionError
@@ -893,13 +898,17 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
         <CheckCircle2 />
         <div>
           <b>简历版本</b>
-          <p>{state.resume?.fileName} · 已确认</p>
+          <p>{state.resume?.confirmed ? state.resume.fileName + " · 已确认" : "尚未确认简历"}</p>
         </div>
       </div>
+      {sendsEmail && <label className="jp-consent jp-sharing">
+        <input type="checkbox" checked={share} disabled={sending} onChange={e => setShare(e.target.checked)}/>
+        <span>我已核对收件人和原始附件，同意通过 {state.emailSender.kind === "resend" ? "Resend 代发并密送给我" : "Gmail 发送"}，向清单中的招聘邮箱提供简历和联系方式。<a href="/privacy" target="_blank">隐私说明</a></span>
+      </label>}
       {chosen.length ? (
         <button
           className="primary"
-          disabled={sending}
+          disabled={sending || (sendsEmail && !share)}
           onClick={() => void sendApplications()}
         >
           <span className="loading-label" aria-live="polite">
@@ -908,7 +917,7 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
               ? "正在建立投递任务…"
               : sending && progress.total > 0
                 ? `正在发送 ${progress.current}/${progress.total}…`
-                : state.emailSender?.ready ? "最终确认并开始投递" : "确认创建任务"}
+                : sendsEmail ? "最终确认并开始投递" : "确认创建任务"}
           </span>
         </button>
       ) : (
@@ -1031,6 +1040,8 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
   };
   const processTask = async (task: any, retryFirst: boolean) => {
     if (taskBusy) return;
+    if (task.adapter === "email" && !window.confirm("确认向 " + (task.manualRecipientEmail || task.recipientEmail || "原收件人") +
+      " 发送任务中的简历《" + (task.resumeName || "原始附件") + "》和联系方式？")) return;
     setTaskBusy(task.id);
     setTaskFailure(null);
     try {
@@ -1107,6 +1118,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
             <div className="manual-confirm" role="alertdialog" aria-modal="true" aria-label="确认手动投递">
               <b>确认发送简历</b>
               <p>将向 <strong>{manualConfirmation.to}</strong> 发送简历《{manualConfirmation.fileName}》，并创建可追溯的投递记录。</p>
+              <p>确认即同意通过 {state.emailSender?.kind === "resend" ? "Resend 代发并密送给你" : "Gmail 发送"}，向该邮箱提供原始附件和联系方式。</p>
               <MessagePreview state={state} job={manualConfirmation}/>
               <div className="manual-confirm-actions">
                 <button type="button" disabled={manualBusy} onClick={() => setManualConfirmation(null)}>取消</button>
@@ -1174,6 +1186,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
               {t.status === "SUCCESS" && t.providerReference && (
                 <p className="task-hint">邮件服务回执已保存；“成功”表示服务已接收请求，不代表对方已阅读或回复。</p>
               )}
+              {t.resumeName && <p>投递简历 · {t.resumeName}</p>}
               {(t.manualRecipientEmail || t.recipientEmail) && <p>收件人 · {t.manualRecipientEmail || t.recipientEmail}</p>}
               <SaveToBoard source={{ taskId: t.id }} go={go}/>
               {failureHint(t) && <p className="task-hint">{failureHint(t)}</p>}
@@ -1304,7 +1317,7 @@ function ImprovedResumeUpload({ go, reload }: { go: (path: string) => void; relo
     <section>
       <div className="eyebrow">第 1 步</div>
       <h1>上传你的简历</h1>
-      <p className="muted">简历会保存到服务器。请移除证件号码等不必要的信息。<a href="/privacy" target="_blank">了解数据处理方式</a></p>
+      <p className="muted">点击上传后，简历会保存在服务器，并用于解析和岗位匹配。请移除证件号码等不必要的信息。<a href="/privacy" target="_blank">了解数据处理方式</a></p>
       <p className="muted">
         支持可复制文字的 PDF、DOCX 或 TXT，文件不超过 5MB。
       </p>

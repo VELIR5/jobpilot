@@ -2,7 +2,7 @@ import { all, id, now, one, run } from "./db";
 import type { Opportunity, Stage, StageEvent } from "@/domain/opportunities";
 
 export function listOpportunities(userId: string) {
-  return all<Opportunity>(
+  return all<Omit<Opportunity, "description">>(
     `SELECT id,jobId,title,company,city,salary,url,stage,notes,nextAction,dueDate,createdAt,updatedAt,revision
      FROM opportunities WHERE userId=? ORDER BY updatedAt DESC, rowid DESC`, userId,
   );

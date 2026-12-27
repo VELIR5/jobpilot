@@ -234,3 +234,21 @@ button:disabled { cursor: not-allowed; opacity: .58; transform: none; }
 .jp-check-row span:first-child { flex: 1; }
 .jp-login .jp-consent { display: flex; }
 .jp-hero h1 { letter-spacing: -.025em; }
+
+.jp-offline { max-width: 1180px; margin: auto; padding: 0 26px 55px; }
+.jp-offline .jp-app-head { margin-bottom: 20px; }
+.jp-offline .jp-app-head>div { flex-wrap: wrap; gap: 8px; }
+.jp-offline .jp-demo { margin-top: 30px; }
+.jp-offline details.jp-box { margin: 16px 0 22px; padding: 16px 20px; }
+.jp-offline summary { cursor: pointer; font-weight: 600; line-height: 1.65; }
+.jp-offline details textarea { margin: 15px 0 0; min-height: 125px; }
+.jp-offline .jp-footer { align-items: center; }
+@media (max-width:620px) {
+  .jp-offline { padding: 0 15px 34px; }
+  .jp-offline .jp-app-head { padding: 16px 0; align-items: flex-start; flex-direction: column; }
+}
+@media print {
+  .jp-offline>details, .jp-offline>.jp-footer, .jp-offline>.jp-storage, .jp-offline>.jp-actions { display: none !important; }
+}
+.jp-sharing { margin: 18px 0; padding: 16px; border-radius: 12px; background: var(--soft); }
+.jp-editor .jp-columns > label,.jp-editor .jp-columns > label>* { min-width: 0; }

@@ -12,6 +12,10 @@ JobPilot 是面向个人求职者的中文工作台。用一份看板管理外�
 
 ![JobPilot 公开体验页](data/screenshots/workspace-web.png)
 
+## 无需安装的离线版
+
+从 [Releases](https://github.com/VELIR5/jobpilot/releases) 下载 `JobPilot-0.2.0-Offline.html`，用现代浏览器打开。可添加职位、追踪阶段、对照个人经历、导出日历、备份和恢复。默认使用当前浏览器存储，若存储受限则进入临时模式。备份为明文 JSON，请妥善保管。离线版不含在线搜索、账户同步、发信或支付。可用 `npm run build:offline` 自行生成。
+
 ## 0.2.0 使用流程
 
 1. 访问 `/welcome`，直接粘贴两段文字对照岗位关键词。该区域仅在浏览器内计算。

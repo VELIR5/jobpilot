@@ -104,12 +104,14 @@ export async function GET(request: Request) {
     }
     const tasks = all<any>(
       `SELECT t.id,t.status,t.jobId,t.createdAt,t.updatedAt,t.submittedAt,t.attempts,t.adapter,t.errorCode,t.errorSummary,
-       t.recipientEmail,t.manualRecipientEmail,t.providerReference,t.resumeVersionId,
+       t.recipientEmail,t.manualRecipientEmail,t.providerReference,t.resumeVersionId,res.fileName resumeName,
        COALESCE(t.reviewedTitle,j.title) jobTitle,COALESCE(t.reviewedCompany,j.company) company,
        j.applicationUrl,j.applicationType,COALESCE(t.sourceEvidenceJson,j.sourceEvidenceJson) evidenceJson,j.sourceVerifiedAt,s.verified sourceVerified
        FROM application_tasks t
        JOIN jobs j ON j.id=t.jobId
        LEFT JOIN sources s ON s.id=j.sourceId
+       LEFT JOIN resume_versions v ON v.id=t.resumeVersionId
+       LEFT JOIN resumes res ON res.id=v.resumeId AND res.userId=t.userId
        WHERE t.userId=? ORDER BY t.updatedAt DESC`,
       user.id,
     ).map(({ evidenceJson, ...t }) => ({

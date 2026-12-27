@@ -1,9 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { ArrowLeft, ArrowRight, BookmarkPlus, CalendarDays, Check, ChevronRight, CircleCheck, ClipboardList, ExternalLink, FileText, Plus, Printer, Search, Trash2 } from "lucide-react";
 import { STAGES, STAGE_LABEL, localDay, reminders, calendarEntry, type Opportunity, type Stage, type StageEvent } from "@/domain/opportunities";
 import type { prepareBrief } from "@/domain/insights";
-import { api, download, message, useResource } from "./resource";
+import { api, DataClient, download, message, useResource } from "./resource";
 
 export type Go = (path: string) => void;
 type Listing = { items: Omit<Opportunity, "description">[] };
@@ -69,12 +69,16 @@ export function Dashboard({ state, go }: { state: { resume?: { confirmed: boolea
 export function Tracker({ go, search }: { go: Go; search: string }) {
   const { data, error, reload } = useResource<Listing>("/api/opportunities");
   const params = new URLSearchParams(search);
-  const [filter, setFilter] = useState(STAGES.find(s => s === params.get("stage")) || (params.get("due") ? "due" : "all") as string);
+  const [filter, setFilter] = useState<string>(STAGES.find(s => s === params.get("stage")) || (params.get("due") ? "due" : "all"));
   const [query, setQuery] = useState("");
   const items = data?.items || [];
   const ready = new Set(reminders(items).map(v => v.id));
   const visible = items.filter(v => (filter === "all" || filter === v.stage || (filter === "due" && ready.has(v.id))) &&
     [v.company, v.title, v.notes, v.city, v.nextAction].join(" ").toLowerCase().includes(query.toLowerCase().trim()));
+  const backParams = new URLSearchParams();
+  if (filter === "due") backParams.set("due", "1");
+  else if (filter !== "all") backParams.set("stage", filter);
+  const backSearch = backParams.size ? "?" + backParams : "";
   const stages = STAGES.filter(s => filter === "all" || filter === "due" || filter === s);
   return <section>
     <div className="jp-section-title"><div><div className="jp-kicker">机会管理</div><h1>求职看板</h1></div>
@@ -86,13 +90,13 @@ export function Tracker({ go, search }: { go: Go; search: string }) {
       </select></div>
     {error ? <button onClick={reload}>{error} · 重试</button> : !data ? <p role="status">正在读取看板…</p> : !visible.length ?
       <div className="jp-box jp-quiet"><ClipboardList/><h2>{items.length ? "没有符合条件的记录" : "把机会放进看板"}</h2>
-        <p>{items.length ? "试试其他关键词或查看全部阶段。" : "手动记录一份职位，或从匹配详情、投递记录中加入。"}</p>
+        <p>{items.length ? "试试其他关键词或查看全部阶段。" : "添加职位和下次跟进日期，随时查看你的求职进度。"}</p>
         <button onClick={() => { if (items.length) { setQuery(""); setFilter("all"); } else go("/tracker/new"); }}>{items.length ? "清除筛选" : "添加第一个职位"}</button></div> :
       <div className={"jp-board" + (stages.length === 1 ? " jp-single" : "")}>
         {stages.map(stage => {
           const group = visible.filter(item => item.stage === stage);
           return <section key={stage} className={"jp-lane " + stage}><h2><i/>{STAGE_LABEL[stage]} <span>{group.length}</span></h2>
-            {group.map(item => <button key={item.id} className="jp-card" onClick={() => go("/tracker/" + item.id + "?back=" + encodeURIComponent(search))}>
+            {group.map(item => <button key={item.id} className="jp-card" onClick={() => go("/tracker/" + item.id + "?back=" + encodeURIComponent(backSearch))}>
               <strong>{item.title}</strong><small>{item.company}{item.city && " · " + item.city}</small>
               {item.salary && <b>{item.salary}</b>}
               {item.nextAction && <p>{item.nextAction}</p>}
@@ -106,16 +110,17 @@ export function Tracker({ go, search }: { go: Go; search: string }) {
 }
 
 function Analysis({ resumeReady, go, description }: { resumeReady: boolean; go: Go; description: string }) {
+  const client = useContext(DataClient);
   const [result, setResult] = useState<Insight | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const analysis = result?.analysis;
   return <section className="jp-box jp-analysis"><div className="jp-line"><h2>岗位准备清单</h2>
     {analysis?.pairs && <button type="button" className="jp-text-btn" onClick={() => window.print()}><Printer size={16}/>打印 / 存为 PDF</button>}</div>
-    <p className="muted">使用当前已确认的简历摘要和技能，在本站对照岗位原文。结果不代表面试或录用概率。</p>
-    {!resumeReady ? <p>保存职位后，请在首页确认简历。</p> : <button type="button" disabled={busy || description.trim().length < 20} onClick={async () => {
+    <p className="muted">{client === api ? "使用当前已确认的简历摘要和技能，在本站对照岗位原文。" : "在当前浏览器中对照本次输入的个人经历。"}结果不代表面试或录用概率。</p>
+    {!resumeReady ? <p>{client === api ? "保存职位后，请在首页确认简历。" : "请在页面上方填写个人经历，文字不会保存。"}</p> : <button type="button" disabled={busy || description.trim().length < 20} onClick={async () => {
       setBusy(true); setError("");
-      try { setResult(await api<Insight>("/api/insights", "POST", { description })); }
+      try { setResult(await client<Insight>("/api/insights", "POST", { description })); }
       catch (e) { setError(message(e)); }
       finally { setBusy(false); }
     }}>{busy ? "分析中…" : description.trim().length < 20 ? "请先填写至少 20 字职位描述" : "对照我的简历"}</button>}
@@ -134,19 +139,20 @@ function Analysis({ resumeReady, go, description }: { resumeReady: boolean; go: 
   </section>;
 }
 
-export function OpportunityEditor({ id, go, resumeReady, search }: { id: string; go: Go; resumeReady: boolean; search: string }) {
-  if (id === "new") return <Editor go={go} resumeReady={resumeReady} back="/tracker"/>;
-  return <Existing id={id} go={go} resumeReady={resumeReady} search={search}/>;
+export function OpportunityEditor({ id, go, resumeReady, search, analysisRevision }: { id: string; go: Go; resumeReady: boolean; search: string; analysisRevision?: string }) {
+  if (id === "new") return <Editor go={go} resumeReady={resumeReady} analysisRevision={analysisRevision} back="/tracker"/>;
+  return <Existing id={id} go={go} resumeReady={resumeReady} search={search} analysisRevision={analysisRevision}/>;
 }
-function Existing({ id, go, resumeReady, search }: { id: string; go: Go; resumeReady: boolean; search: string }) {
+function Existing({ id, go, resumeReady, search, analysisRevision }: { id: string; go: Go; resumeReady: boolean; search: string; analysisRevision?: string }) {
   const { data, error, reload } = useResource<Detail>("/api/opportunities?id=" + encodeURIComponent(id));
   const back = new URLSearchParams(search).get("back") || "";
   if (error) return <><button onClick={() => go("/tracker")}>返回看板</button><p role="alert">{error}</p><button onClick={reload}>重试</button></>;
   if (!data) return <p role="status">正在打开职位…</p>;
-  return <Editor go={go} detail={data} resumeReady={resumeReady} back={"/tracker" + (back.startsWith("?") ? back : "")}/>;
+  return <Editor go={go} analysisRevision={analysisRevision} detail={data} resumeReady={resumeReady} back={"/tracker" + (back.startsWith("?") ? back : "")}/>;
 }
 
-function Editor({ detail, go, resumeReady, back }: { detail?: Detail; go: Go; resumeReady: boolean; back: string }) {
+function Editor({ detail, go, resumeReady, back, analysisRevision }: { detail?: Detail; go: Go; resumeReady: boolean; back: string; analysisRevision?: string }) {
+  const client = useContext(DataClient);
   const v = detail?.item;
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -158,7 +164,7 @@ function Editor({ detail, go, resumeReady, back }: { detail?: Detail; go: Go; re
     setBusy(true); setError("");
     const fields = form ? Object.fromEntries(new FormData(form)) : null;
     try {
-      await api("/api/opportunities", !form ? "DELETE" : v ? "PATCH" : "POST", {
+      await client("/api/opportunities", !form ? "DELETE" : v ? "PATCH" : "POST", {
         id: v?.id, revision: v?.revision, ...fields, dueDate: fields?.dueDate || null,
       });
       go(back);
@@ -195,7 +201,7 @@ function Editor({ detail, go, resumeReady, back }: { detail?: Detail; go: Go; re
         {confirm && <div role="alert"><p>仅删除看板中的这条记录和阶段历史，无法恢复。投递记录会保留。</p>
           <button type="button" disabled={busy} onClick={() => setConfirm(false)}>取消</button> <button type="button" className="jp-danger" disabled={busy} onClick={() => void save()}>确认删除</button></div>}
       </form>
-      <div className="jp-stack"><Analysis key={description} description={description} resumeReady={resumeReady} go={go}/>
+      <div className="jp-stack"><Analysis key={JSON.stringify([analysisRevision, description])} description={description} resumeReady={resumeReady} go={go}/>
         {detail && <section className="jp-box"><h2>阶段记录</h2>{detail.events.map((event,i) => <p className="jp-line" key={i}>
           <span className={"jp-stage " + event.stage}>{STAGE_LABEL[event.stage]}</span><small>{new Date(event.createdAt).toLocaleString("zh-CN")}</small></p>)}</section>}
       </div>

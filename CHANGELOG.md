@@ -2,6 +2,7 @@
 
 ## [0.2.0] — Personal job search workspace
 
+- Added a single-file offline edition with local tracking, calendar export and JSON backup/restore.
 - Added a public browser-only comparison, candidate dashboard, web and WeChat opportunity tracking, stage history, notes and calendar export.
 - Replaced direct email entry with mailbox verification and expiring, revocable sessions. Old sessions and legacy links require fresh verification. Rotate the shared site gate before upgrading.
 - Added privacy controls, structured export, account deletion, owner diagnostics and optional one-time Alipay checkout. Sales stay off by default.
