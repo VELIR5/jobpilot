@@ -23,7 +23,9 @@ export function getEmailSender(user: { id: string; email: string; role: string }
   )?.value;
 
   if (authProvider === "google") {
-    const refreshToken = decryptUserSecret(user.id, "googleRefreshToken");
+    let refreshToken;
+    try { refreshToken = decryptUserSecret(user.id, "googleRefreshToken"); }
+    catch { return { config: null, error: "原 Gmail 授权已失效，请重新连接 Gmail" }; }
     const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
     if (refreshToken && clientId && clientSecret)

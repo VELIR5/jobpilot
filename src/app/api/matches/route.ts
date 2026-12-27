@@ -1,3 +1,4 @@
+import { services } from "@/domain/controls";
 import { all, id, now, one, run, transaction } from "@/infrastructure/db";
 import { matchJob } from "@/domain/matching";
 import { authenticated } from "@/infrastructure/api";
@@ -5,6 +6,7 @@ import { searchCatalogJobs } from "@/infrastructure/job-catalog";
 import { MATCH_RESULT_STORAGE_LIMIT } from "@/domain/match-visibility";
 
 export const POST = authenticated(async (request, user) => {
+  if (!services().catalog) return Response.json({ error: "本站未启用岗位匹配" }, { status: 403 });
   const includeSeen = new URL(request.url).searchParams.get("includeSeen") === "1";
   const resume = one<any>("SELECT * FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);
   const preference = one<any>("SELECT * FROM preferences WHERE userId=? AND confirmed=1 ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);

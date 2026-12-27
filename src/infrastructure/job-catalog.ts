@@ -1,3 +1,4 @@
+import { services } from "@/domain/controls";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -461,6 +462,7 @@ function expireAndPrune(at: Date, settings: CatalogSettings) {
   run(
     `DELETE FROM jobs
      WHERE catalogState IN ('expired','rejected')
+       AND NOT EXISTS (SELECT 1 FROM hidden_jobs h WHERE h.jobId=jobs.id)
        AND COALESCE(lastCheckedAt,lastSeenAt,firstSeenAt)<?
        AND NOT EXISTS (SELECT 1 FROM match_results WHERE jobId=jobs.id)
        AND NOT EXISTS (SELECT 1 FROM application_tasks WHERE jobId=jobs.id)`,
@@ -571,6 +573,10 @@ export async function refreshJobCatalog(options: {
   const at = options.at || new Date();
   const startedAt = at.toISOString();
   const runId = id();
+  if (!services().catalog) return {
+    runId, status: "disabled", startedAt, finishedAt: new Date().toISOString(),
+    sourceCount: 0, fetchedCount: 0, acceptedCount: 0, rejectedCount: 0, expiredCount: 0, errors: [],
+  };
   const settings = options.settings || catalogSettings();
   let feeds: CatalogFeedConfig[];
   try {
@@ -751,7 +757,7 @@ export function getCatalogStatus(at = new Date()): CatalogStatus {
   const pendingWebSourceCount = plannedWebSources.filter((id) => !persistedWebSources.has(id)).length;
   const activeJobCount = Number(one<{ count: number }>("SELECT COUNT(*) count FROM jobs WHERE catalogState='active'")?.count || 0);
   const freshJobCount = Number(one<{ count: number }>(
-    "SELECT COUNT(*) count FROM jobs WHERE catalogState='active' AND lastSeenAt>=? AND (expiresAt IS NULL OR expiresAt>?) AND EXISTS(SELECT 1 FROM catalog_sources cs WHERE cs.id=jobs.catalogSourceKey AND cs.enabled=1)",
+    "SELECT COUNT(*) count FROM jobs WHERE catalogState='active' AND lastSeenAt>=? AND (expiresAt IS NULL OR expiresAt>?) AND NOT EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=jobs.id) AND EXISTS(SELECT 1 FROM catalog_sources cs WHERE cs.id=jobs.catalogSourceKey AND cs.enabled=1)",
     freshnessCutoff(at, settings.staleAfterHours),
     at.toISOString(),
   )?.count || 0);
@@ -817,7 +823,7 @@ export function searchCatalogJobs(query: CatalogSearchQuery) {
     `SELECT j.*,s.name sourceName,s.url sourceUrl,s.sourceType,s.verified sourceVerified
      FROM jobs j JOIN sources s ON s.id=j.sourceId
        JOIN catalog_sources cs ON cs.id=j.catalogSourceKey AND cs.enabled=1
-     WHERE j.catalogState='active' AND s.sourceType=?
+     WHERE j.catalogState='active' AND s.sourceType=? AND NOT EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=j.id)
        AND j.lastSeenAt>=? AND (j.expiresAt IS NULL OR j.expiresAt>?)
      ORDER BY j.lastSeenAt DESC LIMIT ?`,
     CATALOG_SOURCE_TYPE,

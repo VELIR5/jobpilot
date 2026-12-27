@@ -13,6 +13,7 @@ export function exportAccount(user: Account) {
     matches: all("SELECT * FROM match_runs WHERE userId=?", user.id),
     results: all(`SELECT r.*,j.company,j.title,j.city,j.applicationUrl FROM match_results r
       JOIN match_runs m ON r.runId=m.id JOIN jobs j ON j.id=r.jobId WHERE m.userId=?`, user.id),
+    reports: all("SELECT title,company,reason,createdAt,handledAt,decision FROM job_reports WHERE userId=?", user.id),
     opportunities: all("SELECT * FROM opportunities WHERE userId=?", user.id),
     stages: all("SELECT e.* FROM opportunity_events e JOIN opportunities o ON o.id=e.opportunityId WHERE o.userId=?", user.id),
     applications: all(`SELECT t.id,t.resumeVersionId,t.status,t.createdAt,t.submittedAt,t.updatedAt,t.adapter,

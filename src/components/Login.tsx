@@ -4,7 +4,7 @@ import { ArrowRight, MailCheck } from "lucide-react";
 import { Brand } from "./Brand";
 import { finishLogin } from "./sign-in";
 
-export function Login({ emailReady, googleReady, support }: { emailReady: boolean; googleReady: boolean; support: string }) {
+export function Login({ emailReady, googleReady, support, delivery }: { delivery: boolean; emailReady: boolean; googleReady: boolean; support: string }) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -54,7 +54,7 @@ export function Login({ emailReady, googleReady, support }: { emailReady: boolea
         <button type="button" className="jp-text-btn" disabled={busy} onClick={() => { setSent(false); setWait(0); setError(""); }}>更换邮箱</button>
         <button type="button" className="jp-text-btn" disabled={busy || !!wait || !consent} onClick={() => void submit(false)}>{wait ? wait + " 秒后重发" : "重发验证码"}</button>
       </div>}
-      {googleReady && !sent && <button className="jp-outline" type="button" disabled={!consent || busy} onClick={() => location.assign("/api/oauth/google/start?consent=v1")}><MailCheck size={18}/> Google 登录并授权 Gmail 发信</button>}
+      {googleReady && !sent && <button className="jp-outline" type="button" disabled={!consent || busy} onClick={() => location.assign("/api/oauth/google/start?consent=v1")}><MailCheck size={18}/> {delivery ? "Google 登录并授权 Gmail 发信" : "使用 Google 登录"}</button>}
     </form>
     {!emailReady && support && <p><a href={"mailto:" + support}>联系支持</a></p>}
     <a className="jp-back-link" href="/welcome#try">先体验岗位分析</a>

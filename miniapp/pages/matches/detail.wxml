@@ -15,6 +15,7 @@
       <text class="muted" user-select>{{job.source.url}}</text>
       <button bindtap="copy">复制申请链接</button>
       <button disabled="{{saving}}" bindtap="save">加入求职看板</button>
+      <button bindtap="report">举报异常职位</button>
       <text wx:if="{{message}}" class="muted">{{message}}</text>
     </view>
   </view>

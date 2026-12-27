@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1] — Launch controls and posting moderation
+
+- Separate personal tools, catalog discovery and email delivery. New example installations start in tools-only mode.
+- Limit Google permissions when application email is disabled. Require operator-approved HTTPS hosts for collector-derived recipients.
+- Add job reporting on web and WeChat, with an owner review queue and persistent suppression before sending or displaying postings.
+- See [launch controls](docs/LAUNCH.md) for upgrade defaults.
+
 ## [0.2.0] — Personal job search workspace
 
 - Added a single-file offline edition with local tracking, calendar export and JSON backup/restore.

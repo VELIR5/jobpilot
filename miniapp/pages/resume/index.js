@@ -8,7 +8,8 @@ Page({
   async onLoad() {
     this.setData({ busy: true });
     try {
-      const { resume } = await request("/api/state");
+      const { resume, services } = await request("/api/state");
+      this.setData({ catalog: !!services?.catalog });
       if (resume && !resume.confirmed) this.review(resume);
       else if (resume) this.setData({ success: "当前简历已确认", fileName: resume.fileName });
     } catch (error) { this.setData({ error: error.message }); }
@@ -35,11 +36,11 @@ Page({
     this.setData({ busy: true, error: "" });
     try {
       await request("/api/resume/confirm", { method: "POST", data: { resumeId: this.data.resumeId, parsed } });
-      this.setData({ fields: [], resumeId: "", success: "简历已确认，可以设置偏好并匹配岗位。" });
+      this.setData({ fields: [], resumeId: "", success: "简历已确认。" });
     } catch (error) { this.setData({ error: error.message }); }
     finally { this.setData({ busy: false }); }
   },
-  preferences() { wx.navigateTo({ url: "/pages/preferences/index" }); },
+  preferences() { wx.navigateTo({ url: this.data.catalog ? "/pages/preferences/index" : "/pages/tracker/index" }); },
   chooseResume() {
     if (this.data.busy) return;
     this.setData({ busy: true, error: "", success: "" });

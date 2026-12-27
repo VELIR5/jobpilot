@@ -1,3 +1,4 @@
+import { allowedMailHost } from "@/domain/controls";
 import { z } from "zod";
 import { emailFrom, isPublicConfiguredUrl } from "./job-catalog-feeds";
 import { normalizeCity, sameCity } from "@/domain/matching";
@@ -304,7 +305,8 @@ export async function collectWebSearchPlan(
     if (!evidence || evidence.status !== "verified") continue;
     items.push({
       ...job,
-      applicationEmail: evidence.emailFound ? job.applicationEmail : null,
+      // Page evidence alone does not establish that the domain is an approved employer.
+      applicationEmail: evidence.emailFound && allowedMailHost(job.sourceUrl) ? job.applicationEmail : null,
       externalId: [job.title, job.company, job.city, job.sourceUrl].join("|"),
       sourceName: hostOf(job.sourceUrl),
       sourceVerified: true,

@@ -1,3 +1,4 @@
+import { applicationChannel, services } from "@/domain/controls";
 import { confirmationId } from "@/application/confirmation";
 import { submissionEligibility } from "@/domain/application";
 import { MATCH_SELECTION_LIMIT } from "@/domain/match-visibility";
@@ -10,6 +11,7 @@ function addHistory(taskId: string, status: string, reason: string) {
 }
 
 export const POST = authenticated(async (request, user) => {
+  if (!services().catalog) return Response.json({ error: "本站未启用岗位匹配" }, { status: 403 });
   const body = await request.json().catch(() => null);
   if (!Array.isArray(body?.confirmations) || !body.confirmations.length ||
       body.confirmations.length > MATCH_SELECTION_LIMIT || typeof body.resumeVersionId !== "string")
@@ -40,14 +42,14 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
     return Response.json({ error: "求职偏好已更新，请重新匹配" }, { status: 409 });
 
   const results = all<any>(
-    `SELECT r.id,r.jobId,j.title,j.company,j.applicationType,j.applicationEmail,j.applicationUrl,j.sourceEvidenceJson,s.verified sourceVerified
+    `SELECT r.id,r.jobId,j.title,j.company,j.catalogSourceKey,s.url sourceUrl,j.applicationType,j.applicationEmail,j.applicationUrl,j.sourceEvidenceJson,s.verified sourceVerified
      FROM match_results r
      JOIN jobs j ON j.id=r.jobId
      JOIN sources s ON s.id=j.sourceId
      WHERE r.runId=?
        AND r.selected=1
        AND s.sourceType='catalog_feed'
-       AND j.catalogState='active'
+       AND j.catalogState='active' AND NOT EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=j.id)
        AND EXISTS (SELECT 1 FROM catalog_sources cs WHERE cs.id=j.catalogSourceKey AND cs.enabled=1)
        AND j.lastSeenAt>=?
        AND (j.expiresAt IS NULL OR j.expiresAt>?)
@@ -60,7 +62,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
     catalogNow,
     latest.id,
     MATCH_SELECTION_LIMIT,
-  );
+  ).map(item => applicationChannel(item));
   if (!results.length)
     return Response.json({ error: "没有可确认的已选职位" }, { status: 400 });
 
@@ -151,6 +153,7 @@ export const PATCH = authenticated(async (req, user) => {
   if (!task) return Response.json({ error: "任务不存在" }, { status: 404 });
 
   if (action === "retry") {
+    if (!services().delivery) return Response.json({ error: "本站未启用邮件发送" }, { status: 403 });
     if (task.errorCode === "DELIVERY_UNKNOWN" && body.acknowledgedUnknown !== true)
       return Response.json({ error: "上次发送状态未知，请检查发件记录并确认后重试" }, { status: 409 });
     if (task.adapter !== "email" || !["FAILED", "NEEDS_USER"].includes(task.status))

@@ -63,6 +63,15 @@ CREATE TABLE IF NOT EXISTS orders(
   seller TEXT NOT NULL, appId TEXT NOT NULL, agreement TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(userId,createdAt DESC);
+CREATE TABLE IF NOT EXISTS job_reports(
+  id TEXT PRIMARY KEY, userId TEXT REFERENCES users(id) ON DELETE SET NULL, jobId TEXT NOT NULL,
+  title TEXT NOT NULL, company TEXT NOT NULL, url TEXT NOT NULL, reason TEXT NOT NULL, createdAt TEXT NOT NULL,
+  handledAt TEXT, decision TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_report ON job_reports(userId,jobId) WHERE handledAt IS NULL;
+CREATE INDEX IF NOT EXISTS idx_reports_pending ON job_reports(handledAt,jobId);
+CREATE TABLE IF NOT EXISTS hidden_jobs(jobId TEXT PRIMARY KEY, hiddenAt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS moderation_events(id TEXT PRIMARY KEY,jobId TEXT NOT NULL,operatorId TEXT REFERENCES users(id) ON DELETE SET NULL,action TEXT NOT NULL,createdAt TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS file_cleanup(id TEXT PRIMARY KEY, createdAt TEXT NOT NULL);
 `);
 const jobColumns = db.prepare("PRAGMA table_info(jobs)").all() as Array<{name:string}>;
