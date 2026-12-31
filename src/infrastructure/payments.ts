@@ -9,11 +9,11 @@ function client() {
   const config = merchant();
   if (!config) throw new Error("Payment unavailable");
   return new AlipaySdk({ appId: config.appId, privateKey: config.privateKey, alipayPublicKey: config.alipayPublicKey,
-    signType: "RSA2", keyType: process.env.ALIPAY_KEY_TYPE === "PKCS1" ? "PKCS1" : "PKCS8", timeout: 8000 });
+    signType: "RSA2", keyType: config.keyType, timeout: 8000 });
 }
 
 export function checkout(userId: string, amount: number, mobile: boolean) {
-  const sales = offer(), config = merchant();
+  const sales = offer(), config = sales && merchant();
   if (!sales || !config || amount !== sales.price) return null;
   const sdk = client();
   const at = Date.now();
@@ -42,7 +42,8 @@ export function checkout(userId: string, amount: number, mobile: boolean) {
   });
 }
 
-function fen(value: string) {
+function fen(value: unknown) {
+  if (typeof value !== "string") return -1;
   if (!/^\d{1,9}(?:\.\d{1,2})?$/.test(value)) return -1;
   const [whole, fraction = ""] = value.split(".");
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
@@ -65,7 +66,7 @@ export async function reconcile(userId: string, number: string) {
   const { data } = await client().curl<Record<string, string>>("POST", "/v3/alipay/trade/query", {
     body: { out_trade_no: order.id },
   });
-  if (!data || data.out_trade_no !== number || !/^\d{8,64}$/.test(data.trade_no) ||
+  if (!data || data.out_trade_no !== number || typeof data.trade_no !== "string" || !/^\d{8,64}$/.test(data.trade_no) ||
       (data.seller_id && data.seller_id !== order.seller)) return false;
   return settle({ ...data, app_id: config.appId, seller_id: config.seller });
 }
@@ -75,6 +76,7 @@ function settle(fields: Record<string, string>) {
     const order = one<Order>("SELECT * FROM orders WHERE id=?", fields.out_trade_no);
     if (!order || fields.app_id !== order.appId || fields.seller_id !== order.seller ||
         fen(fields.total_amount) !== order.amountFen || (order.providerRef && fields.trade_no !== order.providerRef)) return false;
+    if (one("SELECT 1 FROM orders WHERE providerRef=? AND id<>?", fields.trade_no, order.id)) return false;
     const at = Date.now();
     if (fields.trade_status === "TRADE_CLOSED" || fen(fields.refund_fee || "") >= order.amountFen) {
       run("UPDATE orders SET status='closed',providerRef=?,closedAt=? WHERE id=? AND status<>'closed'",
@@ -83,6 +85,11 @@ function settle(fields: Record<string, string>) {
     }
     if (!["TRADE_SUCCESS", "TRADE_FINISHED"].includes(fields.trade_status)) return fields.trade_status === "WAIT_BUYER_PAY";
     if (order.status !== "pending") return true;
+    // Do not silently issue a paid pass to a deleted account after a delayed callback.
+    if (!order.userId) {
+      run("UPDATE orders SET status='review',providerRef=?,paidAt=? WHERE id=? AND status='pending'", fields.trade_no, at, order.id);
+      return true;
+    }
     const last = one<{ until: number | null }>("SELECT MAX(validUntil) until FROM orders WHERE userId=? AND status='paid'", order.userId);
     const until = Math.max(at, last?.until || 0) + PASS_DAYS * 86400_000;
     run("UPDATE orders SET status='paid',providerRef=?,paidAt=?,validUntil=? WHERE id=? AND status='pending'",

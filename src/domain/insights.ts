@@ -9,11 +9,16 @@ export const vocabulary = [
   "商务拓展", "财务分析", "会计", "英语", "日语", "Excel", "Power BI", "Tableau", "Photoshop", "Figma", "AutoCAD",
 ];
 
-export function mentions(text: string, term: string) {
-  if (!term.trim()) return false;
+export function termPattern(term: string) {
   const escaped = term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp((/^[a-z0-9]/i.test(term) ? "(?:^|[^a-z0-9])" : "") +
-    escaped + (/[a-z0-9+#]$/i.test(term) ? "(?![a-z0-9+#])" : ""), "i").test(text);
+    escaped + (/[a-z0-9+#]$/i.test(term) ? "(?![a-z0-9+#])" : ""), "i");
+}
+
+const vocabularyPatterns = new Map(vocabulary.map(term => [term, termPattern(term)]));
+export function mentions(text: string, term: string) {
+  if (!term.trim()) return false;
+  return (vocabularyPatterns.get(term) ?? termPattern(term.trim())).test(text);
 }
 
 export function analyzePosting(description: string, resumeText: string, skills: string[] = []) {
@@ -34,10 +39,11 @@ export function analyzePosting(description: string, resumeText: string, skills: 
 export function prepareBrief(description: string, summary: string, skills: string[]) {
   const facts = analyzePosting(description, summary, skills);
   const examples = summary.split(/[\n。；;！？]+/).map((s) => s.trim()).filter(Boolean);
+  const duties = description.split(/[\n。；;！？]+/);
   const pairs = facts.present.slice(0, 6).map((skill) => ({
     skill,
     resume: examples.find((s) => mentions(s, skill))?.slice(0, 180) || "技能栏已列出，请补充实际项目和结果。",
-    job: description.split(/[\n。；;！？]+/).find((s) => mentions(s, skill))?.trim().slice(0, 180) || skill,
+    job: duties.find((s) => mentions(s, skill))?.trim().slice(0, 180) || skill,
   }));
   const questions = [
     ...pairs.slice(0, 3).map(({ skill }) => "请用一个项目说明你如何使用 " + skill + "。当时有哪些限制，你如何衡量结果？"),

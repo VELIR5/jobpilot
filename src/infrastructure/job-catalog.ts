@@ -18,7 +18,7 @@ import {
   type CatalogSettings,
   type NormalizedCatalogJob,
 } from "@/domain/job-catalog";
-import { sameCity } from "@/domain/matching";
+import { cityMatcher } from "@/domain/matching";
 import {
   isPublicConfiguredUrl,
   isSafeConfiguredUrl,
@@ -110,19 +110,6 @@ function cleanText(value: unknown, max: number) {
     .slice(0, max);
 }
 
-function stripMarkup(value: string) {
-  return value
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;|&#160;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 function cleanUrl(value: string) {
   try {
     const url = new URL(value);
@@ -145,19 +132,29 @@ function contentHash(job: NormalizedCatalogJob) {
     .digest("hex");
 }
 
+function externalIdFor(raw: RawCatalogItem, config: CatalogFeedConfig) {
+  const explicit = cleanText(raw.externalId, 4096);
+  if (explicit && explicit.length <= 300) return explicit;
+  if (explicit) return stableJobId("external", explicit);
+  const url = cleanText(raw.sourceUrl, 2000);
+  if (!url || !raw.title) return "";
+  return stableJobId("posting", JSON.stringify([cleanUrl(url), cleanText(raw.title, 240),
+    cleanText(raw.company || config.company, 240), cleanText(raw.city || config.city, 120)]));
+}
+
 function normalizeCatalogItem(raw: RawCatalogItem, config: CatalogFeedConfig): NormalizedCatalogJob | null {
   const title = cleanText(raw.title, 240);
   const company = cleanText(raw.company || config.company, 240);
   const city = cleanText(raw.city || config.city, 120);
-  const description = cleanText(stripMarkup(String(raw.description || "")), 8000);
+  const description = cleanText(raw.description, 8000);
   const sourceUrl = cleanText(raw.sourceUrl, 2000);
   const applicationUrl = cleanText(raw.applicationUrl || sourceUrl, 2000);
   if (title.length < 2 || company.length < 2 || city.length < 2 || description.length < 20) return null;
-  if (raw.expiresAt && !normalizeCatalogDate(raw.expiresAt)) return null;
+  if ([raw.publishedAt, raw.updatedAt, raw.expiresAt].some(date => date && !normalizeCatalogDate(date))) return null;
   if (!isSafeConfiguredUrl(sourceUrl) || !isSafeConfiguredUrl(applicationUrl)) return null;
   const graduationYear = Number.parseInt(String(raw.graduationYear || ""), 10);
   const item: NormalizedCatalogJob = {
-    externalId: cleanText(raw.externalId || sourceUrl, 300),
+    externalId: externalIdFor(raw, config),
     title,
     company,
     city,
@@ -328,89 +325,39 @@ function upsertCatalogJob(job: NormalizedCatalogJob, config: CatalogFeedConfig, 
   const applicationType = sourceVerified && job.applicationEmail ? "verified_email" : "official_apply";
   const firstSeenAt = existing?.firstSeenAt || checkedAt;
   run(
-    "INSERT OR IGNORE INTO sources(id,name,url,sourceType,verified) VALUES(?,?,?,?,?)",
-    sourceId,
-    job.sourceName || config.name,
-    job.sourceUrl,
-    CATALOG_SOURCE_TYPE,
-    sourceVerified ? 1 : 0,
+    `INSERT INTO sources(id,name,url,sourceType,verified) VALUES(?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET name=excluded.name,url=excluded.url,
+       sourceType=excluded.sourceType,verified=excluded.verified`,
+    sourceId, job.sourceName || config.name, job.sourceUrl, CATALOG_SOURCE_TYPE, sourceVerified ? 1 : 0,
   );
   run(
-    "UPDATE sources SET name=?,url=?,sourceType=?,verified=? WHERE id=?",
-    job.sourceName || config.name,
-    job.sourceUrl,
-    CATALOG_SOURCE_TYPE,
-    sourceVerified ? 1 : 0,
-    sourceId,
-  );
-  run(
-    `INSERT OR IGNORE INTO jobs(
+    `INSERT INTO jobs(
       id,title,company,city,education,graduationYear,workMode,industry,description,
       applicationType,applicationUrl,sourceId,applicationEmail,jobFingerprint,
       sourceEvidenceJson,sourceVerifiedAt,catalogState,catalogSourceKey,catalogExternalId,
-      publishedAt,expiresAt,firstSeenAt,lastSeenAt,lastCheckedAt,contentHash
-    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    jobId,
-    job.title,
-    job.company,
-    job.city,
-    job.education,
-    job.graduationYear,
-    job.workMode,
-    job.industry,
-    job.description,
-    applicationType,
-    job.applicationUrl,
-    sourceId,
-    job.applicationEmail,
-    fingerprint,
-    evidence,
-    sourceVerified ? checkedAt : null,
-    "active",
-    config.id,
-    job.externalId,
-    job.publishedAt,
-    job.expiresAt,
-    firstSeenAt,
-    checkedAt,
-    checkedAt,
-    contentHash(job),
-  );
-  run(
-    `UPDATE jobs SET title=?,company=?,city=?,education=?,graduationYear=?,workMode=?,industry=?,description=?,
-      applicationType=?,applicationUrl=?,sourceId=?,applicationEmail=?,jobFingerprint=?,sourceEvidenceJson=?,
-      sourceVerifiedAt=?,catalogState='active',catalogSourceKey=?,catalogExternalId=?,publishedAt=?,expiresAt=?,
-      firstSeenAt=?,lastSeenAt=?,lastCheckedAt=?,contentHash=? WHERE id=?`,
-    job.title,
-    job.company,
-    job.city,
-    job.education,
-    job.graduationYear,
-    job.workMode,
-    job.industry,
-    job.description,
-    applicationType,
-    job.applicationUrl,
-    sourceId,
-    job.applicationEmail,
-    fingerprint,
-    evidence,
-    sourceVerified ? checkedAt : null,
-    config.id,
-    job.externalId,
-    job.publishedAt,
-    job.expiresAt,
-    firstSeenAt,
-    checkedAt,
-    checkedAt,
-    contentHash(job),
-    jobId,
+      publishedAt,expiresAt,firstSeenAt,lastSeenAt,lastCheckedAt,contentHash,postedOrUpdatedAt
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET
+      title=excluded.title,company=excluded.company,city=excluded.city,education=excluded.education,
+      graduationYear=excluded.graduationYear,workMode=excluded.workMode,industry=excluded.industry,
+      description=excluded.description,applicationType=excluded.applicationType,
+      applicationUrl=excluded.applicationUrl,sourceId=excluded.sourceId,applicationEmail=excluded.applicationEmail,
+      jobFingerprint=excluded.jobFingerprint,sourceEvidenceJson=excluded.sourceEvidenceJson,
+      sourceVerifiedAt=excluded.sourceVerifiedAt,catalogState='active',catalogSourceKey=excluded.catalogSourceKey,
+      catalogExternalId=excluded.catalogExternalId,publishedAt=excluded.publishedAt,expiresAt=excluded.expiresAt,
+      lastSeenAt=excluded.lastSeenAt,lastCheckedAt=excluded.lastCheckedAt,
+      contentHash=excluded.contentHash,postedOrUpdatedAt=excluded.postedOrUpdatedAt`,
+    jobId, job.title, job.company, job.city, job.education, job.graduationYear, job.workMode, job.industry,
+    job.description, applicationType, job.applicationUrl, sourceId, job.applicationEmail, fingerprint,
+    evidence, sourceVerified ? checkedAt : null, "active", config.id, job.externalId,
+    job.publishedAt, job.expiresAt, firstSeenAt, checkedAt, checkedAt, contentHash(job),
+    [job.publishedAt, job.updatedAt].filter((date): date is string => !!date).sort().at(-1) ?? null,
   );
   return jobId;
 }
 
 function markRejectedItem(raw: RawCatalogItem, config: CatalogFeedConfig, checkedAt: string) {
-  const externalId = cleanText(raw.externalId || raw.sourceUrl, 300);
+  const externalId = externalIdFor(raw, config);
   if (!externalId) return;
   run(
     "UPDATE jobs SET catalogState='expired',lastCheckedAt=? WHERE catalogSourceKey=? AND catalogExternalId=? AND catalogState='active'",
@@ -423,18 +370,16 @@ function markRejectedItem(raw: RawCatalogItem, config: CatalogFeedConfig, checke
 function storeCatalogItems(rawItems: RawCatalogItem[], config: CatalogFeedConfig, checkedAt: string, at: Date, settings: CatalogSettings) {
   let acceptedCount = 0;
   let rejectedCount = 0;
-  transaction(() => {
-    for (const raw of rawItems) {
-      const normalized = normalizeCatalogItem(raw, config);
-      if (!normalized || !isCurrentCatalogItem(normalized, at, settings.maxAgeDays)) {
-        rejectedCount += 1;
-        markRejectedItem(raw, config, checkedAt);
-        continue;
-      }
-      upsertCatalogJob(normalized, config, checkedAt);
-      acceptedCount += 1;
+  for (const raw of rawItems) {
+    const normalized = normalizeCatalogItem(raw, config);
+    if (!normalized || !isCurrentCatalogItem(normalized, at, settings.maxAgeDays)) {
+      rejectedCount += 1;
+      markRejectedItem(raw, config, checkedAt);
+      continue;
     }
-  });
+    upsertCatalogJob(normalized, config, checkedAt);
+    acceptedCount += 1;
+  }
   return { acceptedCount, rejectedCount };
 }
 
@@ -445,19 +390,19 @@ function expireAndPrune(at: Date, settings: CatalogSettings) {
     `UPDATE jobs SET catalogState='expired',lastCheckedAt=?
      WHERE catalogState='active' AND (
        (expiresAt IS NOT NULL AND expiresAt<=?) OR
-       (lastSeenAt IS NULL OR lastSeenAt<?)
+       (lastSeenAt IS NULL OR lastSeenAt<?) OR
+       COALESCE(postedOrUpdatedAt,publishedAt)<?
      )`,
-    timestamp,
-    timestamp,
-    stale,
+    timestamp, timestamp, stale, ageCutoff(at, settings.maxAgeDays),
   );
-  const overflow = all<{ id: string }>(
-    "SELECT id FROM jobs WHERE catalogState='active' ORDER BY lastSeenAt DESC LIMIT -1 OFFSET ?",
+  const overflow = run(
+    `UPDATE jobs SET catalogState='expired',lastCheckedAt=? WHERE id IN (
+      SELECT id FROM jobs WHERE catalogState='active'
+      AND NOT EXISTS(SELECT 1 FROM hidden_jobs WHERE jobId=jobs.id)
+      AND EXISTS(SELECT 1 FROM catalog_sources WHERE id=jobs.catalogSourceKey AND enabled=1)
+      ORDER BY lastSeenAt DESC,id LIMIT -1 OFFSET ?)`, timestamp,
     settings.maxActiveJobs,
   );
-  for (const item of overflow) {
-    run("UPDATE jobs SET catalogState='expired',lastCheckedAt=? WHERE id=? AND catalogState='active'", timestamp, item.id);
-  }
   const retention = ageCutoff(at, settings.retentionDays);
   run(
     `DELETE FROM jobs
@@ -468,7 +413,9 @@ function expireAndPrune(at: Date, settings: CatalogSettings) {
        AND NOT EXISTS (SELECT 1 FROM application_tasks WHERE jobId=jobs.id)`,
     retention,
   );
-  return Number(expired.changes || 0) + overflow.length;
+  run("DELETE FROM sources WHERE sourceType='catalog_feed' AND NOT EXISTS(SELECT 1 FROM jobs WHERE sourceId=sources.id)");
+  run("DELETE FROM catalog_refresh_runs WHERE startedAt<?", retention);
+  return Number(expired.changes || 0) + Number(overflow.changes || 0);
 }
 
 function updateSourceSuccess(config: CatalogFeedConfig, checkedAt: string, response: Response, itemCount: number) {
@@ -485,15 +432,14 @@ function updateSourceSuccess(config: CatalogFeedConfig, checkedAt: string, respo
 }
 
 function updateSourceNotModified(config: CatalogFeedConfig, checkedAt: string) {
-  run(
-    "UPDATE catalog_sources SET lastFetchedAt=?,lastSuccessAt=?,lastError=NULL,updatedAt=? WHERE id=?",
-    checkedAt,
-    checkedAt,
-    checkedAt,
-    config.id,
-  );
-  run(`UPDATE jobs SET lastSeenAt=?,lastCheckedAt=? WHERE catalogSourceKey=? AND catalogState='active'
-    AND lastSeenAt=(SELECT MAX(lastSeenAt) FROM jobs WHERE catalogSourceKey=?)`, checkedAt, checkedAt, config.id, config.id);
+  transaction(() => {
+    // Only postings seen in the immediately preceding successful response belong
+    // to the cached representation. An empty refresh must not revive old rows.
+    run(`UPDATE jobs SET lastSeenAt=?,lastCheckedAt=? WHERE catalogSourceKey=? AND catalogState='active'
+      AND lastSeenAt=(SELECT lastSuccessAt FROM catalog_sources WHERE id=?)`, checkedAt, checkedAt, config.id, config.id);
+    run(`UPDATE catalog_sources SET lastFetchedAt=?,lastSuccessAt=?,lastError=NULL,updatedAt=? WHERE id=?`,
+      checkedAt, checkedAt, checkedAt, config.id);
+  });
 }
 
 function updateSourceFailure(config: CatalogFeedConfig, checkedAt: string, error: string) {
@@ -540,9 +486,11 @@ async function refreshOneSource(config: CatalogFeedConfig, settings: CatalogSett
     updateSourceNotModified(config, checkedAt);
     return { fetchedCount: 0, acceptedCount: 0, rejectedCount: 0 };
   }
-  const { acceptedCount, rejectedCount } = storeCatalogItems(fetched.items, config, checkedAt, at, settings);
-  updateSourceSuccess(config, checkedAt, fetched.response, fetched.items.length);
-  return { fetchedCount: fetched.items.length, acceptedCount, rejectedCount };
+  return transaction(() => {
+    const counts = storeCatalogItems(fetched.items, config, checkedAt, at, settings);
+    updateSourceSuccess(config, checkedAt, fetched.response, fetched.items.length);
+    return { fetchedCount: fetched.items.length, ...counts };
+  });
 }
 
 function catalogRunRecord(summary: RefreshSummary) {
@@ -639,8 +587,8 @@ export async function refreshJobCatalog(options: {
           `INSERT INTO catalog_sources(id,kind,name,url,official,enabled,updatedAt)
            VALUES(?,?,?,?,?,?,?)
            ON CONFLICT(id) DO UPDATE SET
-           etag=CASE WHEN catalog_sources.url=excluded.url AND catalog_sources.official=excluded.official THEN catalog_sources.etag END,
-           lastModified=CASE WHEN catalog_sources.url=excluded.url AND catalog_sources.official=excluded.official THEN catalog_sources.lastModified END,
+           etag=CASE WHEN catalog_sources.url=excluded.url AND catalog_sources.official=excluded.official AND catalog_sources.kind=excluded.kind AND catalog_sources.enabled=1 THEN catalog_sources.etag END,
+           lastModified=CASE WHEN catalog_sources.url=excluded.url AND catalog_sources.official=excluded.official AND catalog_sources.kind=excluded.kind AND catalog_sources.enabled=1 THEN catalog_sources.lastModified END,
            kind=excluded.kind,name=excluded.name,url=excluded.url,
            official=excluded.official,enabled=excluded.enabled,updatedAt=excluded.updatedAt`,
           feed.id,
@@ -697,8 +645,12 @@ export async function refreshJobCatalog(options: {
             fetchImpl,
           });
           const checkedAt = at.toISOString();
-          const stored = storeCatalogItems(collected.items, source, checkedAt, at, settings);
-          updateSourceSuccess(source, checkedAt, new Response(null), collected.fetchedCount);
+          const stored = transaction(() => {
+            const counts = storeCatalogItems(collected.items, source, checkedAt, at, settings);
+            updateSourceSuccess(source, checkedAt, new Response(null), collected.fetchedCount);
+            counts.rejectedCount += Math.max(0, collected.fetchedCount - collected.items.length);
+            return counts;
+          });
           return { feed: source, result: { fetchedCount: collected.fetchedCount, ...stored } };
         } catch (error: any) {
           const message = error?.message || "后台联网采集失败";
@@ -717,7 +669,7 @@ export async function refreshJobCatalog(options: {
       acceptedCount += item.result.acceptedCount;
       rejectedCount += item.result.rejectedCount;
     }
-    const expiredCount = expireAndPrune(at, settings);
+    const expiredCount = transaction(() => expireAndPrune(at, settings));
     const finishedAt = new Date().toISOString();
     const summary: RefreshSummary = {
       runId,
@@ -817,6 +769,7 @@ function rowToCatalogJob(row: any): CatalogMatchJob {
 export function searchCatalogJobs(query: CatalogSearchQuery) {
   const at = new Date();
   const settings = catalogSettings();
+  const inCity = cityMatcher(query.city);
   const excludedUrls = new Set((query.excludeUrls || []).map(cleanUrl));
   const excludedFingerprints = new Set(query.excludeFingerprints || []);
   const rows = all<any>(
@@ -825,7 +778,7 @@ export function searchCatalogJobs(query: CatalogSearchQuery) {
        JOIN catalog_sources cs ON cs.id=j.catalogSourceKey AND cs.enabled=1
      WHERE j.catalogState='active' AND s.sourceType=? AND NOT EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=j.id)
        AND j.lastSeenAt>=? AND (j.expiresAt IS NULL OR j.expiresAt>?)
-     ORDER BY j.lastSeenAt DESC LIMIT ?`,
+     ORDER BY j.lastSeenAt DESC,j.id LIMIT ?`,
     CATALOG_SOURCE_TYPE,
     freshnessCutoff(at, settings.staleAfterHours),
     at.toISOString(),
@@ -835,7 +788,7 @@ export function searchCatalogJobs(query: CatalogSearchQuery) {
   let previouslySeen = 0;
   const seen = new Set<string>();
   for (const row of rows) {
-    if (query.city && !sameCity(row.city, query.city)) continue;
+    if (!inCity(row.city)) continue;
     const job = rowToCatalogJob(row);
     if ((excludedUrls.size && (excludedUrls.has(cleanUrl(job.source.url)) || excludedUrls.has(cleanUrl(job.applicationUrl)))) ||
         excludedFingerprints.has(job.jobFingerprint)) { previouslySeen++; continue; }

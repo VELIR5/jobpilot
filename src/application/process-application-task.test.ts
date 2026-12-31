@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
   getEmailSender: vi.fn(),
   makeAdapter: vi.fn(),
   send: vi.fn(),
-  mockSubmit: vi.fn(),
 }));
 
 vi.mock("@/infrastructure/db", () => ({
@@ -25,11 +24,7 @@ vi.mock("@/infrastructure/email-auth", () => ({
   makeAdapter: mocks.makeAdapter,
 }));
 
-vi.mock("@/infrastructure/submission", () => ({
-  MockSubmissionAdapter: class {
-    submit = mocks.mockSubmit;
-  },
-}));
+vi.mock("@/infrastructure/privacy", () => ({ ownedAttachment: (file: { filePath: string }) => file.filePath }));
 
 import { processApplicationTask } from "./process-application-task";
 
@@ -97,6 +92,7 @@ describe("processApplicationTask", () => {
       "2026-08-16T00:00:00.000Z",
       "task-1",
       "user-1",
+      "2026-08-16T00:00:00.000Z",
     );
     expect(mocks.run).toHaveBeenCalledWith(
       expect.stringContaining("providerReference=COALESCE"),
@@ -108,6 +104,7 @@ describe("processApplicationTask", () => {
       "2026-08-16T00:00:00.000Z",
       "task-1",
       "user-1",
+      "2026-08-16T00:00:00.000Z",
     );
   });
 
@@ -178,6 +175,5 @@ describe("processApplicationTask", () => {
 
     expect(result).toMatchObject({ ok: false, status: "PROCESSING", httpStatus: 409, alreadyHandled: true });
     expect(mocks.send).not.toHaveBeenCalled();
-    expect(mocks.mockSubmit).not.toHaveBeenCalled();
   });
 });

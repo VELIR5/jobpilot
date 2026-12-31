@@ -8,7 +8,8 @@ const codeFor = (key: string, code: string) => privateDigest("otp:" + key + ":" 
 export const loginReady = () => !!(process.env.RESEND_API_KEY && process.env.RESEND_FROM_ADDRESS && process.env.JOBPILOT_SESSION_SECRET);
 
 export async function sendLoginCode(email: string, request: Request) {
-  const offline = () => Response.json({ error: "验证码服务暂不可用，请稍后重试或联系运营方" }, { status: 503 });
+  const offline = (retry = false) => Response.json({ error: "验证码服务暂不可用，请稍后重试或联系运营方" },
+    { status: 503, headers: retry ? { "Retry-After": "60" } : undefined });
   if (!loginReady()) return offline();
   const key = keyFor(email);
   const at = Date.now();
@@ -34,7 +35,7 @@ export async function sendLoginCode(email: string, request: Request) {
     return Response.json({ ok: true, expiresIn: 600 }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     run("DELETE FROM login_challenges WHERE emailHash=? AND codeHash=?", key, hash);
-    return offline();
+    return offline(true);
   }
 }
 

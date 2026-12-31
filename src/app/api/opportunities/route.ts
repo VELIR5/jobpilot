@@ -1,9 +1,10 @@
 import { services } from "@/domain/controls";
 import { z } from "zod";
+import { BOARD_CAPACITY } from "@/domain/board-archive";
 import { entry } from "@/domain/entry";
 import { type Stage } from "@/domain/opportunities";
 import { authenticated, json, problem } from "@/infrastructure/api";
-import { now, one, run, transaction } from "@/infrastructure/db";
+import { all, now, one, run, transaction } from "@/infrastructure/db";
 import { addOpportunity, getOpportunity, history, listOpportunities, recordStage } from "@/infrastructure/opportunities";
 
 const version = z.object({ id: z.string().uuid(), revision: z.number().int().positive() });
@@ -11,7 +12,11 @@ const create = z.union([z.object({ resultId: z.string().uuid() }), z.object({ ta
 const conflict = () => problem("记录已变化，请刷新后重新操作", 409);
 
 export const GET = authenticated((request, user) => {
-  const itemId = new URL(request.url).searchParams.get("id");
+  const params = new URL(request.url).searchParams;
+  const itemId = params.get("id");
+  if (!itemId && params.get("view") === "summary") return json({ items: all(
+    `SELECT id,title,company,stage,city,nextAction,dueDate FROM opportunities
+     WHERE userId=? ORDER BY updatedAt DESC,rowid DESC`, user.id) });
   if (!itemId) return json({ items: listOpportunities(user.id) });
   const item = getOpportunity(user.id, itemId);
   return item ? json({ item, events: history(user.id, itemId) }) : problem("找不到这条记录", 404);
@@ -22,7 +27,7 @@ export const POST = authenticated(async (request, user) => {
   if (!input.success) return problem("请核对职位、公司、日期和链接格式", 400);
   const value = input.data;
   return transaction(() => {
-    if (one<{ n: number }>("SELECT COUNT(*) n FROM opportunities WHERE userId=?", user.id)!.n >= 3000)
+    if (one<{ n: number }>("SELECT COUNT(*) n FROM opportunities WHERE userId=?", user.id)!.n >= BOARD_CAPACITY)
       return problem("已达到 3000 条记录上限，请先整理旧记录", 409);
     if ("taskId" in value || "resultId" in value) {
       const task = "taskId" in value;
@@ -34,7 +39,7 @@ export const POST = authenticated(async (request, user) => {
       if (!job || one("SELECT 1 FROM hidden_jobs WHERE jobId=?", job.id)) return problem("未找到岗位", 404);
       const existing = one<{ id: string }>("SELECT id FROM opportunities WHERE userId=? AND jobId=?", user.id, job.id);
       if (existing) return json({ id: existing.id, existing: true });
-      const stage: Stage = job.status === "SUCCESS" ? "applied" : "saved";
+      const stage: Stage = ["SUCCESS", "MANUAL_DONE"].includes(job.status) ? "applied" : "saved";
       const data = entry.parse({ title: job.reviewedTitle || job.title, company: job.reviewedCompany || job.company, city: job.city || "",
         url: /^https?:\/\//i.test(job.applicationUrl) ? job.applicationUrl : "", description: job.description || "", stage });
       return json({ id: addOpportunity(user.id, data, job.id) }, 201);

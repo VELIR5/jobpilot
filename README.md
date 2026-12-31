@@ -14,15 +14,19 @@ JobPilot is a Chinese-language job search workspace for individual candidates. T
 
 ## Standalone download
 
-Open `JobPilot-0.2.1-Offline.html` from [Releases](https://github.com/VELIR5/jobpilot/releases) in a modern browser, or run `npm run build:offline`. The offline tracker stores the board in browser storage where available, with a temporary fallback. Export a JSON backup before moving the file. There is no account sync, job discovery, email or payment in this edition.
+Open `JobPilot-0.2.2-Offline.html` from [Releases](https://github.com/VELIR5/jobpilot/releases) in a modern browser, or run `npm run build:offline`. The offline tracker stores the board in browser storage where available, with a temporary fallback. Export a JSON backup before moving the file. There is no account sync, job discovery, email or payment in this edition.
 
-## Version 0.2.1
+**Upgrading a private site?** Run `npm run gate:set` with a protected copy of the operator's `.env` and switch to the new scrypt gate at cutover. Keep the original session secret. Upgrade the WeChat client with its server. See the [upgrade checklist](docs/LAUNCH.md).
+
+## Version 0.2.2
 
 The example configuration starts in personal workspace mode. Catalog discovery and application delivery have separate opt-in controls. Operators can review reports and suspend a posting. See [launch controls](docs/LAUNCH.md).
 
 - Try a browser-only keyword comparison on `/welcome`. No account or file upload is needed.
 - Verify mailbox ownership with a one-time code or Google OAuth. Sessions are revocable and expire after seven days.
-- Save jobs without uploading a resume, record stages and notes, and export calendar entries.
+- Save jobs without uploading a resume. Sort follow-ups by date, filter the list and export its appointments in a single calendar file.
+- Transfer a board between offline and web with JSON. The import preview shows the record count. Merging keeps existing records with the same ID.
+- Manage uploaded originals from the profile and switch between confirmed resumes. A queued task stays linked to the version reviewed when creating it.
 - Confirm PDF, DOCX or TXT resume details before matching. Choose between unseen jobs and a fresh ranking that includes previously viewed opportunities.
 - Check application details and preview outgoing mail. WeChat can queue reviewed tasks. Only the web interface offers the send action.
 - Export structured personal data, revoke sessions and delete an account. First-time WeChat linking requires a five-minute code from the web profile.
@@ -78,7 +82,7 @@ For a self-hosted deployment, the catalog scheduler uses:
 | Variable | Purpose |
 | --- | --- |
 | `JOBPILOT_SESSION_SECRET` | Protects session digests and encrypted grants. Keep this stable. |
-| `JOBPILOT_ACCESS_PASSWORD_HASH` | Shared gate password hash for the sign-in page. |
+| `JOBPILOT_ACCESS_PASSWORD_HASH` | Salted scrypt gate. Use `npm run gate:set` for private installations. |
 | `JOBPILOT_PUBLIC_SIGNUP` | Set to 1 to skip the site gate. Identity verification remains required. |
 | `JOBPILOT_CATALOG_REFRESH_MINUTES` | Background refresh interval; defaults to 60 minutes. |
 | `JOBPILOT_CATALOG_STALE_HOURS` | How long an unseen vacancy remains searchable; defaults to 48 hours. |
@@ -89,6 +93,10 @@ All supported variables and security notes are listed in [`.env.example`](.env.e
 See [`docs/JOB_CATALOG.md`](docs/JOB_CATALOG.md) for administrator feed
 configuration. End users of the hosted application do not need to configure
 these values.
+
+## Release files
+
+Use a clean Git checkout with support for `git archive --mtime`. After installing the locked dependencies, run `npm run package:release` to build the three downloads and `SHA256SUMS.txt` under `output/release/v<version>/`. Packaging reads the tracked server and WeChat source from the current commit. A downloaded server ZIP runs independently of Git. Use `npm run build:offline` in the extracted directory to recreate just the HTML.
 
 ## Production start
 

@@ -1,15 +1,31 @@
-import { createHmac } from "node:crypto";
+import { createHmac, scrypt, timingSafeEqual } from "node:crypto";
 
-// Block a historical example that was published in early project notes.
-const retiredHash = "0ed4c516fef5f76ac74edbf6260f7c90b6e02c0cc74e899620b21d3d9214441c";
+import { gateFormat, gateOptions } from "./gate-format.mjs";
 
 export function gateConfigured() {
-  const hash = process.env.JOBPILOT_ACCESS_PASSWORD_HASH;
-  return !!hash && /^[a-f0-9]{64}$/.test(hash) && hash !== retiredHash;
+  return gateFormat.test(process.env.JOBPILOT_ACCESS_PASSWORD_HASH || "");
 }
 
-export function gateToken() {
+export async function verifyGate(value: string) {
+  const match = gateFormat.exec(process.env.JOBPILOT_ACCESS_PASSWORD_HASH || "");
+  if (!match || !value || value.length > 512) return false;
+  const key = await new Promise<Buffer>((resolve, reject) =>
+    scrypt(value, match[1], 32, gateOptions, (error, result) => error ? reject(error) : resolve(result)));
+  return timingSafeEqual(key, Buffer.from(match[2], "hex"));
+}
+
+export const GATE_LIFETIME = 30 * 86400;
+
+export function gateToken(expires = Date.now() + GATE_LIFETIME * 1000) {
   const hash = process.env.JOBPILOT_ACCESS_PASSWORD_HASH || "";
-  return "v2." + createHmac("sha256", process.env.JOBPILOT_SESSION_SECRET || "")
-    .update("gate-v2:" + hash).digest("hex");
+  const payload = "v3." + expires;
+  return payload + "." + createHmac("sha256", process.env.JOBPILOT_SESSION_SECRET || "")
+    .update("gate:" + payload + ":" + hash).digest("hex");
+}
+
+export function validGateToken(token: string) {
+  if (!process.env.JOBPILOT_SESSION_SECRET || !gateConfigured()) return false;
+  const match = /^v3\.(\d{13})\.[a-f0-9]{64}$/.exec(token);
+  if (!match || Number(match[1]) <= Date.now()) return false;
+  return timingSafeEqual(Buffer.from(token), Buffer.from(gateToken(Number(match[1]))));
 }

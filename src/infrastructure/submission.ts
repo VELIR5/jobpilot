@@ -12,10 +12,6 @@ function timedOut(error: unknown) {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
 }
 
-export class MockSubmissionAdapter implements SubmissionAdapter {
-  async submit(taskId:string){ return {ok:true, reference:`mock-${taskId}`}; }
-}
-
 // Gmail: send through the Gmail API (messages/send), which works with the narrow gmail.send scope.
 // (Gmail's SMTP submission requires the full https://mail.google.com/ scope, which we deliberately do not
 // request.) The stored refresh token is exchanged for an access token per request; verify() sends nothing.
@@ -32,6 +28,7 @@ export class GmailApiSubmissionAdapter implements SubmissionAdapter {
   }
   async submit(){return {ok:false,error:"邮件任务缺少经过应用层校验的投递载荷"}}
   async send(input:SendInput){
+    let started = false;
     try{
       const token=await this.token();
       if(!token)return {ok:false,error:"Google 授权失败或已过期"};
@@ -45,8 +42,9 @@ export class GmailApiSubmissionAdapter implements SubmissionAdapter {
         attachments:[{filename:input.resumeName,path:input.resumePath}],
       }).compile().build();
       const raw=mime.toString("base64url");
+      started = true;
       const res=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",{
-        method:"POST",
+        method:"POST", redirect:"error",
         headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},
         body:JSON.stringify({raw}),
         signal:AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
@@ -56,8 +54,9 @@ export class GmailApiSubmissionAdapter implements SubmissionAdapter {
         const reference=typeof body?.id==="string"&&body.id.trim()?"gmail:"+body.id.trim():"gmail-api";
         return {ok:true,reference};
       }
+      if (res.status >= 500 || res.status === 408) return {ok:false,error:"Gmail 发送状态未知，请核对已发送邮件"};
       return {ok:false,error:`Gmail 发送失败（HTTP ${res.status}）`};
-    }catch(error){return {ok:false,error:timedOut(error)?"Gmail 发送超时，发送状态未知；请先检查 Gmail 已发送邮件再决定是否重试":"Gmail 邮件发送失败"}}
+    } catch { return {ok:false,error:started ? "Gmail 发送状态未知，请检查已发送邮件" : "Gmail 授权或附件读取失败"}; }
   }
 }
 
@@ -81,6 +80,7 @@ export class ResendSubmissionAdapter implements SubmissionAdapter {
   }
   async submit(){return {ok:false,error:"邮件任务缺少经过应用层校验的投递载荷"}}
   async send(input:SendInput){
+    let started = false;
     try{
       const content=await readFile(input.resumePath, "base64");
       const displayName=(input.fromName||"求职者").replace(/[<>"\\\r\n]/g,"").trim()||"求职者";
@@ -96,8 +96,9 @@ export class ResendSubmissionAdapter implements SubmissionAdapter {
       if(copyAddress)body.bcc=[copyAddress];
       const headers:Record<string,string>={Authorization:`Bearer ${this.config.apiKey}`,"Content-Type":"application/json"};
       if(input.idempotencyKey)headers["Idempotency-Key"]=input.idempotencyKey;
+      started = true;
       const res=await fetch("https://api.resend.com/emails",{
-        method:"POST",
+        method:"POST", redirect:"error",
         headers,
         body:JSON.stringify(body),
         signal:AbortSignal.timeout(EMAIL_REQUEST_TIMEOUT_MS),
@@ -107,7 +108,8 @@ export class ResendSubmissionAdapter implements SubmissionAdapter {
         const reference=typeof body?.id==="string"&&body.id.trim()?"resend:"+body.id.trim():"resend";
         return {ok:true,reference};
       }
+      if (res.status >= 500 || res.status === 408) return {ok:false,error:"平台代发状态未知，请核对密送副本"};
       return {ok:false,error:`平台代发失败（HTTP ${res.status}）`};
-    }catch(error){return {ok:false,error:timedOut(error)?"平台代发超时，发送状态未知；请稍后刷新记录再决定是否重试":"平台代发邮件失败"}}
+    } catch { return {ok:false,error:started ? "平台代发状态未知，请核对密送副本" : "简历附件读取失败"}; }
   }
 }

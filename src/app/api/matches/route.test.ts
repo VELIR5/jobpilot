@@ -22,7 +22,7 @@ vi.mock("@/infrastructure/db", () => ({
   transaction: mocks.transaction,
 }));
 vi.mock("@/infrastructure/job-catalog", () => ({ searchCatalogJobs: mocks.searchCatalogJobs }));
-vi.mock("@/domain/matching", () => ({ matchJob: mocks.matchJob }));
+vi.mock("@/domain/matching", () => ({ prepareMatcher: () => mocks.matchJob }));
 
 import { POST } from "./route";
 

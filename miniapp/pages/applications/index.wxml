@@ -22,5 +22,10 @@
       <text class="status">{{item.status}}</text>
       <text wx:if="{{item.errorSummary}}" class="error">{{item.errorSummary}}</text>
     </view>
+    <view wx:if="{{page > 1 || hasMore}}" class="card">
+      <button wx:if="{{page > 1}}" disabled="{{confirming}}" bindtap="previous">上一页</button>
+      <text class="muted">第 {{page}} 页</text>
+      <button wx:if="{{hasMore}}" disabled="{{confirming}}" bindtap="next">下一页</button>
+    </view>
   </block>
 </view>

@@ -144,6 +144,9 @@ def build_release(sha):
     release = RELEASES / sha
     if release.exists():
         if (release / ".build-complete").is_file():
+            if ((release / ".build-complete").read_text().strip() != sha or read_sha(release) != sha
+                    or not (release / ".next-build/BUILD_ID").is_file()):
+                raise RuntimeError("Prepared release is inconsistent; review its metadata and built files")
             log("Reusing previously completed build " + sha)
             return release
         raise RuntimeError("Incomplete release directory exists; review and remove it manually")
@@ -223,6 +226,20 @@ def sqlite_backup(sha):
     backup.chmod(0o600)
     log("Consistent SQLite backup created: " + backup.name)
     return backup
+
+
+def check_runtime(release, sha):
+    # Fail before touching the running service. No network, writable application
+    # directories or environment values in the command line or journal.
+    run(["systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+         "--unit=jobpilot-preflight-" + sha[:12], "--property=UMask=0077",
+         "--property=WorkingDirectory=" + str(release),
+         "--property=EnvironmentFile=" + str(LEGACY / ".env"),
+         "--property=PrivateNetwork=yes", "--property=PrivateTmp=yes",
+         "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
+         "--property=NoNewPrivileges=yes", "--property=RuntimeMaxSec=30",
+         "--property=InaccessiblePaths=" + str(DATA) + " " + str(UPLOADS),
+         "/usr/bin/node", "scripts/preflight.mjs", "--activation"], capture=True)
 
 
 def migrate(release, sha):
@@ -325,6 +342,11 @@ def deploy(requested=None, dry_run=False, prepare=False):
         if prepare:
             log("Prepared CI-verified release; no live database or service changes: " + str(release))
             return
+        try:
+            check_runtime(release, target)
+        except subprocess.CalledProcessError:
+            raise RuntimeError("Runtime configuration rejected before service stop. "
+                               "Check login, access gate, public origin and enabled payments.") from None
         # A long build must not authorize an obsolete commit or a now-disabled deployment.
         if not (ROOT / "enabled").is_file() or master_tip() != target or update_mirror() != target:
             log("Master moved or deployment disabled during build; activation deferred")

@@ -2,7 +2,8 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  serverExternalPackages: ["alipay-sdk", "google-auth-library"],
+  experimental: { proxyClientMaxBodySize: "11mb" },
+  serverExternalPackages: ["alipay-sdk", "google-auth-library", "pdfjs-dist"],
   async headers() {
     return [{
       source: "/:path*",

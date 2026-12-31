@@ -1,17 +1,23 @@
-import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,scryptSync,timingSafeEqual} from "node:crypto";
+import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes,timingSafeEqual} from "node:crypto";
 import {cookies,headers} from "next/headers";
-import {id,now,one,run} from "./db";
+import {id,now,one,run,transaction} from "./db";
 
 const COOKIE="jobpilot_session";
 const secret=()=>process.env.JOBPILOT_SESSION_SECRET||"";
-const digest=(value:string)=>createHash("sha256").update(value).digest("hex");
-
-export function hashPassword(password:string,salt=randomBytes(16).toString("hex")){return {salt,hash:scryptSync(password,salt,32).toString("hex")}}
-export function verifyPassword(password:string,user:{passwordHash:string;passwordSalt:string}){if(user.passwordSalt==="legacy-sha256")return timingSafeEqual(Buffer.from(digest(password)),Buffer.from(user.passwordHash));const actual=scryptSync(password,user.passwordSalt,32);return timingSafeEqual(actual,Buffer.from(user.passwordHash,"hex"))}
-export function createUser(email:string,password:string,role="user"){const passwordData=hashPassword(password),userId=id();run("INSERT INTO users VALUES(?,?,?,?,?,?)",userId,email.toLowerCase(),passwordData.hash,passwordData.salt,role,now());return userId}
+// Password fields remain for compatibility with earlier schemas. Account login
+// uses OTP or Google identity only and never verifies a stored password.
+function createUser(email: string, role: string) {
+  const userId = id();
+  run("INSERT INTO users VALUES(?,?,?,?,?,?)", userId, email, "", "disabled", role, now());
+  return userId;
+}
 // OAuth login: identity comes from the provider, so there is no user-facing password. Reuse an existing
 // account after successful OTP or provider verification.
 export function findOrCreateOAuthUser(email: string) {
+  return transaction(() => verifiedAccount(email));
+}
+
+function verifiedAccount(email: string) {
   const normalized = email.trim().toLowerCase();
   const existing = one<{ id: string }>("SELECT id FROM users WHERE email=?", normalized);
   const owner = normalized === process.env.JOBPILOT_OWNER_EMAIL?.trim().toLowerCase();
@@ -19,22 +25,34 @@ export function findOrCreateOAuthUser(email: string) {
     if (owner) run("UPDATE users SET role='owner' WHERE id=? AND role<>'owner'", existing.id);
     return existing.id;
   }
-  return createUser(normalized, randomBytes(24).toString("hex"), owner ? "owner" : "user");
+  return createUser(normalized, owner ? "owner" : "user");
 }
 function sign(userId:string){return createHmac("sha256",secret()).update(userId).digest("hex")}
 const WEEK = 7 * 24 * 3600;
 type Channel = "web" | "miniapp";
+function sessionHash(value: string, channel: Channel) {
+  return sign(channel === "web" ? "session:" + value :
+    "miniapp:" + process.env.WECHAT_MINIAPP_APP_ID + ":" + value);
+}
+
 function issueSession(userId: string, channel: Channel) {
   if (!secret()) throw new Error("Missing session configuration");
   const token = randomBytes(32).toString("base64url");
   const at = Date.now();
-  run("DELETE FROM sessions WHERE expiresAt<=?", at);
-  run("INSERT INTO sessions(tokenHash,userId,channel,createdAt,expiresAt) VALUES(?,?,?,?,?)",
-    sign("session:" + token), userId, channel, at, at + WEEK * 1000);
+  transaction(() => {
+    run("DELETE FROM sessions WHERE expiresAt<=?", at);
+    run("INSERT INTO sessions(tokenHash,userId,channel,createdAt,expiresAt) VALUES(?,?,?,?,?)",
+      sessionHash(token, channel), userId, channel, at, at + WEEK * 1000);
+    run(`DELETE FROM sessions WHERE tokenHash IN (
+      SELECT tokenHash FROM sessions WHERE userId=? AND channel=?
+      ORDER BY createdAt DESC,rowid DESC LIMIT -1 OFFSET 20
+    )`, userId, channel);
+  });
   return token;
 }
 
-export function sessionCookie(userId: string) {
+export function sessionCookie(userId: string, previous?: string) {
+  if (previous) run("DELETE FROM sessions WHERE tokenHash=? AND channel='web'", sessionHash(previous, "web"));
   return { name: COOKIE, value: issueSession(userId, "web"), options: {
     httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production",
     maxAge: WEEK, path: "/",
@@ -43,9 +61,7 @@ export function sessionCookie(userId: string) {
 
 export async function setSession(userId: string) {
   const jar = await cookies();
-  const cookie = sessionCookie(userId);
-  const previous = jar.get(COOKIE)?.value;
-  if (previous) run("DELETE FROM sessions WHERE tokenHash=? AND channel='web'", sign("session:" + previous));
+  const cookie = sessionCookie(userId, jar.get(COOKIE)?.value);
   jar.set(cookie.name, cookie.value, cookie.options);
 }
 
@@ -62,7 +78,7 @@ function resolveSession(value: string, channel: Channel) {
   return one<Account>(
     `SELECT u.id,u.email,u.role FROM sessions s JOIN users u ON u.id=s.userId
      WHERE s.tokenHash=? AND s.channel=? AND s.expiresAt>?`,
-    sign("session:" + value), channel, Date.now(),
+    sessionHash(value, channel), channel, Date.now(),
   ) ?? null;
 }
 
@@ -79,11 +95,18 @@ export async function requireUser() {
 }
 
 export function createBearerSession(userId: string) { return issueSession(userId, "miniapp"); }
-export function verifyBearerSession(value: string) { return resolveSession(value, "miniapp"); }
+export function verifyBearerSession(value: string) {
+  if (!process.env.WECHAT_MINIAPP_APP_ID || !process.env.WECHAT_MINIAPP_APP_SECRET) return null;
+  return resolveSession(value, "miniapp");
+}
+
+function bindingSignature(payload: string) {
+  return sign("miniapp:" + process.env.WECHAT_MINIAPP_APP_ID + ":" + payload);
+}
 
 export function createMiniappBindingToken(openid: string) {
   const payload = "bind." + openid + "." + (Date.now() + 600_000);
-  return payload + "." + sign(payload);
+  return payload + "." + bindingSignature(payload);
 }
 
 export function verifyMiniappBindingToken(value: string) {
@@ -92,7 +115,7 @@ export function verifyMiniappBindingToken(value: string) {
   if (!secret() || parts.length !== 4 || kind !== "bind" || !openid ||
       !/^\d{13}$/.test(expires) || Number(expires) <= Date.now() ||
       !/^[a-f0-9]{64}$/.test(signature)) return null;
-  const expected = sign(parts.slice(0, 3).join("."));
+  const expected = bindingSignature(parts.slice(0, 3).join("."));
   return timingSafeEqual(Buffer.from(signature), Buffer.from(expected)) ? openid : null;
 }
 

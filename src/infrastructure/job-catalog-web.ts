@@ -1,3 +1,4 @@
+import { visibleText } from "./markup";
 import { allowedMailHost } from "@/domain/controls";
 import { z } from "zod";
 import { emailFrom, isPublicConfiguredUrl } from "./job-catalog-feeds";
@@ -59,20 +60,6 @@ async function readText(response: Response, maxBytes: number) {
   }
 }
 
-function plainText(value: string) {
-  return value
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;|&#160;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 async function fetchPublicPage(rawUrl: string, fetchImpl: FetchLike, timeoutMs: number) {
   let current = await publicUrl(rawUrl);
   if (!current) return null;
@@ -98,7 +85,7 @@ async function fetchPublicPage(rawUrl: string, fetchImpl: FetchLike, timeoutMs: 
         await response.body?.cancel().catch(() => undefined);
         return { url: current.toString(), status: response.status, text: "" };
       }
-      return { url: current.toString(), status: response.status, text: plainText(await readText(response, 512 * 1024)) };
+      return { url: current.toString(), status: response.status, text: visibleText(await readText(response, 512 * 1024)) };
     } catch {
       return null;
     }
@@ -115,16 +102,31 @@ function excerptNear(text: string, term: string) {
   return index < 0 ? undefined : text.slice(Math.max(0, index - 180), index + term.length + 300).trim().slice(0, 500);
 }
 
+// Search results are evidence for one specific posting, not every URL on its domain.
+function citedPage(raw: string) {
+  try {
+    const url = new URL(raw);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return "";
+    url.hash = "";
+    for (const key of Array.from(url.searchParams.keys()))
+      if (/^utm_/i.test(key)) url.searchParams.delete(key);
+    url.searchParams.sort();
+    return url.href;
+  } catch { return ""; }
+}
+
+type PageResult = Awaited<ReturnType<typeof fetchPublicPage>>;
+
 async function verifyWebJob(
   job: z.infer<typeof webJobSchema>,
   expectedCity: string,
-  citedHosts: Set<string>,
-  fetchImpl: FetchLike,
-  timeoutMs: number,
+  citedPages: Set<string>,
+  loadPage: (url: string) => Promise<PageResult>,
 ) {
   const sourceHost = hostOf(job.sourceUrl);
-  if (!sourceHost || !citedHosts.has(sourceHost)) return null;
-  const page = await fetchPublicPage(job.sourceUrl, fetchImpl, timeoutMs);
+  const pageId = citedPage(job.sourceUrl);
+  if (!sourceHost || !pageId || !citedPages.has(pageId)) return null;
+  const page = await loadPage(job.sourceUrl);
   if (!page || !page.text || hostOf(page.url) !== sourceHost) return null;
   const normalized = normalizeEvidenceTerm(page.text);
   const titleFound = normalizeEvidenceTerm(job.title).length >= 2 && normalized.includes(normalizeEvidenceTerm(job.title));
@@ -151,30 +153,30 @@ async function verifyWebJob(
   } satisfies Record<string, unknown>;
 }
 
-function addCitedUrl(hosts: Set<string>, raw: unknown) {
+function addCitedUrl(pages: Set<string>, raw: unknown) {
   if (typeof raw !== "string") return;
-  const host = hostOf(raw);
-  if (host) hosts.add(host);
+  const page = citedPage(raw);
+  if (page) pages.add(page);
 }
 
-export function citedHostsFromResponse(payload: unknown) {
-  const hosts = new Set<string>();
+export function citedPagesFromResponse(payload: unknown) {
+  const pages = new Set<string>();
   const output = Array.isArray((payload as { output?: unknown[] })?.output) ? (payload as { output: unknown[] }).output : [];
   for (const item of output as any[]) {
     if (item?.type === "message" && Array.isArray(item.content)) {
       for (const part of item.content) {
-        for (const annotation of Array.isArray(part?.annotations) ? part.annotations : []) addCitedUrl(hosts, annotation?.url);
+        for (const annotation of Array.isArray(part?.annotations) ? part.annotations : []) addCitedUrl(pages, annotation?.url);
       }
     }
     if (item?.type === "web_search_call") {
       const action = item.action || {};
-      addCitedUrl(hosts, action.url);
-      for (const result of Array.isArray(action.results) ? action.results : []) addCitedUrl(hosts, result?.url);
+      addCitedUrl(pages, action.url);
+      for (const result of Array.isArray(action.results) ? action.results : []) addCitedUrl(pages, result?.url);
       // A search operator is a request, not a citation.
-      for (const source of Array.isArray(action.sources) ? action.sources : []) addCitedUrl(hosts, source?.url);
+      for (const source of Array.isArray(action.sources) ? action.sources : []) addCitedUrl(pages, source?.url);
     }
   }
-  return hosts;
+  return pages;
 }
 
 function outputTexts(payload: unknown) {
@@ -187,8 +189,13 @@ function outputTexts(payload: unknown) {
 function extractArray(text: string) {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
   const source = fenced || text.slice(text.indexOf("["), text.lastIndexOf("]") + 1);
-  if (!source) return [];
-  try { return JSON.parse(source); } catch { return []; }
+  if (source) {
+    try {
+      const items = JSON.parse(source);
+      if (Array.isArray(items)) return items;
+    } catch { /* Invalid provider output must be observable as an error. */ }
+  }
+  throw new Error("后台联网采集返回的职位列表无法解析");
 }
 
 function webSearchPrompt(plan: CatalogWebSearchPlan) {
@@ -262,7 +269,18 @@ export async function collectWebSearchPlan(
   });
   if (!response.ok) throw new Error(`后台联网采集返回 HTTP ${response.status}`);
   const payload = JSON.parse(await readText(response, 2 * 1024 * 1024));
-  let citedHosts: Set<string>;
+  // A single careers page may list multiple vacancies. Reuse it within this plan only.
+  const cache = new Map<string, Promise<PageResult>>();
+  function loadPage(url: string) {
+    const key = citedPage(url);
+    let result = cache.get(key);
+    if (!result) {
+      result = fetchPublicPage(url, fetchImpl, options.requestTimeoutMs);
+      cache.set(key, result);
+    }
+    return result;
+  }
+  let citedPages: Set<string>;
   let texts: string[];
   if (gemini) {
     const candidate = payload?.candidates?.[0];
@@ -271,24 +289,27 @@ export async function collectWebSearchPlan(
     const urls: string[] = Array.isArray(grounding?.groundingChunks)
       ? grounding.groundingChunks.map((chunk: any) => chunk?.web?.uri).filter((url: unknown) => typeof url === "string").slice(0, 20) : [];
     if (!queries.length || !urls.length) throw new Error("后台联网采集未执行网页搜索");
-    citedHosts = new Set<string>();
+    citedPages = new Set<string>();
     // Google citations may redirect to the source. Resolve only public URLs and
     // keep the same page-level verification required by the Responses provider.
     const uniqueUrls = [...new Set(urls)];
     for (let index = 0; index < uniqueUrls.length; index += 3) {
       await Promise.all(uniqueUrls.slice(index, index + 3).map(async (url) => {
         if (hostOf(url) === "vertexaisearch.cloud.google.com") {
-          const page = await fetchPublicPage(url, fetchImpl, options.requestTimeoutMs);
-          if (page && hostOf(page.url) !== "vertexaisearch.cloud.google.com") addCitedUrl(citedHosts, page.url);
+          const page = await loadPage(url);
+          if (page && hostOf(page.url) !== "vertexaisearch.cloud.google.com") {
+            addCitedUrl(citedPages, page.url);
+            cache.set(citedPage(page.url), Promise.resolve(page));
+          }
         } else {
-          addCitedUrl(citedHosts, url);
+          addCitedUrl(citedPages, url);
         }
       }));
     }
     texts = Array.isArray(candidate?.content?.parts)
       ? candidate.content.parts.filter((part: any) => !part?.thought && typeof part?.text === "string").map((part: any) => part.text) : [];
   } else {
-    citedHosts = citedHostsFromResponse(payload);
+    citedPages = citedPagesFromResponse(payload);
     const calls = Array.isArray(payload?.output) ? payload.output.filter((item: any) => item?.type === "web_search_call" && item?.status === "completed") : [];
     if (!calls.length) throw new Error("后台联网采集未执行网页搜索");
     texts = outputTexts(payload);
@@ -301,7 +322,7 @@ export async function collectWebSearchPlan(
     const job = result.data;
     if (!sameCity(job.city, plan.city)) continue;
     job.applicationUrl = job.sourceUrl;
-    const evidence = await verifyWebJob(job, plan.city, citedHosts, fetchImpl, options.requestTimeoutMs);
+    const evidence = await verifyWebJob(job, plan.city, citedPages, loadPage);
     if (!evidence || evidence.status !== "verified") continue;
     items.push({
       ...job,

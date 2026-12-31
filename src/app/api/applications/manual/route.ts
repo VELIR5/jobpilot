@@ -23,6 +23,7 @@ function addHistory(taskId: string, status: string, reason: string) {
 }
 
 export const POST = authenticated(async (req, user) => {
+  if (req.headers.has("authorization")) return Response.json({ error: "请在网页端确认发送" }, { status: 403 });
   if (!services().delivery) return Response.json({ error: "本站未启用邮件投递" }, { status: 403 });
   let body: any;
   try {
@@ -57,7 +58,11 @@ export const POST = authenticated(async (req, user) => {
     city: "",
     applicationEmail: target,
   });
-  const key = `manual:${user.id}:${resume.currentVersionId}:${fingerprint}`;
+  const legacyKey = `manual:${user.id}:${resume.currentVersionId}:${fingerprint}`;
+  // Preserve punctuation in the actual address. Different mailboxes must not share a task.
+  const key = "manual-v2:" + createHash("sha256").update(JSON.stringify([
+    user.id, resume.currentVersionId, target, company, title,
+  ])).digest("hex");
   const digest = createHash("sha256").update(key).digest("hex").slice(0, 24);
   const jobId = `manual-job-${digest}`;
   const sourceId = `manual-source-${digest}`;
@@ -66,10 +71,15 @@ export const POST = authenticated(async (req, user) => {
     const current = one<{ currentVersionId: string }>("SELECT * FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);
     if (current?.currentVersionId !== body.resumeVersionId) return null;
     const existing = one<{ id: string; status: string }>(
-      "SELECT id,status FROM application_tasks WHERE idempotencyKey=? AND userId=?",
-      key,
-      user.id,
+      `SELECT id,status FROM application_tasks WHERE userId=? AND
+       (idempotencyKey=? OR (idempotencyKey=? AND manualRecipientEmail=?))
+       ORDER BY createdAt LIMIT 1`, user.id, key, legacyKey, target,
     );
+    if (existing?.status === "CANCELLED") {
+      run("UPDATE application_tasks SET status='WAITING',updatedAt=? WHERE id=? AND userId=? AND status='CANCELLED'", now(), existing.id, user.id);
+      addHistory(existing.id, "WAITING", "用户重新确认指定收件人");
+      return { created: true as const, id: existing.id, status: "WAITING" };
+    }
     if (existing) return { created: false as const, id: existing.id, status: existing.status };
 
     const createdAt = now();

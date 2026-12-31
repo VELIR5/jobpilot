@@ -5,7 +5,7 @@ const { version } = JSON.parse(await readFile("package.json", "utf8"));
 const result = await build({
   entryPoints: ["offline/main.tsx"], bundle: true, platform: "browser", target: "es2022",
   format: "iife", minify: true, write: false, jsx: "automatic", legalComments: "inline",
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: { __JOBPILOT_VERSION__: JSON.stringify(version), "process.env.NODE_ENV": '"production"' },
 });
 const js = result.outputFiles[0].text.replace(/\r\n?/g, "\n").replace(/<\/script/gi, "<\\/script");
 const integrity = createHash("sha256").update(js).digest("base64");
@@ -25,5 +25,5 @@ const page = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <script>${js}</script><!--\n${notices.join("\n\n").replaceAll("--", "—")}\n--></body></html>`;
 await mkdir("output/release", { recursive: true });
 const path = "output/release/JobPilot-" + version + "-Offline.html";
-await writeFile(path, page);
+await writeFile(path, page.replace(/\r\n?/g, "\n"));
 console.log(path);

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.2] — Portable boards and verified delivery
+
+- Move boards between the web and offline editions with a preview and duplicate-safe merge. Browse follow-ups chronologically, export filtered events, and confirm navigation away from unsaved edits.
+- Download original resumes, switch confirmed versions and delete unreferenced attachments. Detect changes made in another window.
+- Mark manual applications complete or reopen them independently of mail receipts. Prepare matching rules once per user request.
+- Keep incomplete or interrupted deliveries for manual review. Verify selections against the current resume, preferences and posting. Tighten merchant checks and distinguish detached orders awaiting review.
+- Reuse exact cited pages, validate feed responses and prevent stale entries from returning on a conditional refresh.
+- Read PDF, DOCX and Chinese plain text with bounded document expansion. Retire the legacy simulated delivery path and verify attachment ownership before dispatch.
+- Load smaller summaries on the dashboard and WeChat. Paginate mobile lists and ignore responses from previous login sessions.
+- **Upgrade required for private sites.** Generate a salted gate before switching. Keep the original session secret. Update web and WeChat clients together. See the [launch guide](docs/LAUNCH.md).
+- Add isolated SQLite and provider fixtures, Linux deployment tests, Chrome workflow checks and an unprivileged container smoke test.
+
 ## [0.2.1] — Launch controls and posting moderation
 
 - Separate personal tools, catalog discovery and email delivery. New example installations start in tools-only mode.

@@ -37,12 +37,12 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
   if (latest.consumedAt)
     return Response.json({ error: "本轮岗位已经完成确认，请刷新搜索下一批岗位" }, { status: 409 });
 
-  if (one(`SELECT m.id FROM match_runs m WHERE m.id=? AND m.preferenceId<>(
+  if (one(`SELECT m.id FROM match_runs m WHERE m.id=? AND m.preferenceId IS NOT (
     SELECT id FROM preferences WHERE userId=? ORDER BY updatedAt DESC,rowid DESC LIMIT 1)`, latest.id, user.id))
     return Response.json({ error: "求职偏好已更新，请重新匹配" }, { status: 409 });
 
   const results = all<any>(
-    `SELECT r.id,r.jobId,j.title,j.company,j.catalogSourceKey,s.url sourceUrl,j.applicationType,j.applicationEmail,j.applicationUrl,j.sourceEvidenceJson,s.verified sourceVerified
+    `SELECT r.id,r.jobId,j.title,j.company,j.city,j.workMode,j.description,j.catalogSourceKey,s.url sourceUrl,j.applicationType,j.applicationEmail,j.applicationUrl,j.sourceEvidenceJson,s.verified sourceVerified
      FROM match_results r
      JOIN jobs j ON j.id=r.jobId
      JOIN sources s ON s.id=j.sourceId
@@ -81,14 +81,15 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
             applicationType: item.applicationType,
           });
     const key = `${user.id}:${item.jobId}:${resume.currentVersionId}:${item.applicationType}`;
+    const reviewedDigest = confirmationId({ ...item, id: item.jobId });
     let task = one<any>(
       "SELECT id,status FROM application_tasks WHERE idempotencyKey=? AND userId=?",
       key,
       user.id,
     );
     if (task?.status === "CANCELLED") {
-      run("UPDATE application_tasks SET status=?,recipientEmail=?,reviewedTitle=?,reviewedCompany=?,sourceEvidenceJson=?,updatedAt=? WHERE id=? AND userId=? AND status='CANCELLED'",
-        gate.status, gate.status === "WAITING" ? item.applicationEmail : null, item.title, item.company, item.sourceEvidenceJson ?? null, now(), task.id, user.id);
+      run("UPDATE application_tasks SET status=?,recipientEmail=?,reviewedTitle=?,reviewedCompany=?,reviewedDigest=?,sourceEvidenceJson=?,updatedAt=? WHERE id=? AND userId=? AND status='CANCELLED'",
+        gate.status, gate.status === "WAITING" ? item.applicationEmail : null, item.title, item.company, reviewedDigest, item.sourceEvidenceJson ?? null, now(), task.id, user.id);
       addHistory(task.id, gate.status, "用户重新确认已取消的岗位");
       task.status = gate.status;
     }
@@ -96,17 +97,13 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
       const taskId = id();
       const time = now();
       run(
-        "INSERT INTO application_tasks(id,jobId,resumeVersionId,idempotencyKey,status,adapter,errorCode,errorSummary,attempts,createdAt,updatedAt,userId,recipientEmail,sourceEvidenceJson,reviewedTitle,reviewedCompany) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO application_tasks(id,jobId,resumeVersionId,idempotencyKey,status,adapter,errorCode,errorSummary,attempts,createdAt,updatedAt,userId,recipientEmail,sourceEvidenceJson,reviewedTitle,reviewedCompany,reviewedDigest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         taskId,
         item.jobId,
         resume.currentVersionId,
         key,
         gate.status,
-        item.applicationType === "mock"
-          ? "mock"
-          : item.applicationType === "verified_email" && gate.status === "WAITING"
-            ? "email"
-            : "manual",
+        item.applicationType === "verified_email" && gate.status === "WAITING" ? "email" : "manual",
         null,
         null,
         0,
@@ -115,7 +112,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
         user.id,
         gate.status === "WAITING" ? item.applicationEmail : null,
         item.sourceEvidenceJson ?? null,
-        item.title, item.company,
+        item.title, item.company, reviewedDigest,
       );
       addHistory(taskId, gate.status, gate.reason);
       task = { id: taskId, status: gate.status };
@@ -138,6 +135,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
 }
 
 export const PATCH = authenticated(async (req, user) => {
+  if (req.headers.has("authorization")) return Response.json({ error: "请在网页端管理发送任务" }, { status: 403 });
   let body: any;
   try {
     body = await req.json();
@@ -146,11 +144,28 @@ export const PATCH = authenticated(async (req, user) => {
   }
   const taskId = typeof body?.id === "string" ? body.id.trim() : "";
   const action = body?.action;
-  if (!taskId || !["retry", "cancel", "manual"].includes(action))
+  if (!taskId || !["retry", "cancel", "manual", "completed", "reopen"].includes(action))
     return Response.json({ error: "不支持的任务操作" }, { status: 400 });
 
   const task = one<any>("SELECT * FROM application_tasks WHERE id=? AND userId=?", taskId, user.id);
   if (!task) return Response.json({ error: "任务不存在" }, { status: 404 });
+
+  if (action === "completed" || action === "reopen") {
+    const done = action === "completed";
+    const before = done ? "NEEDS_USER" : "MANUAL_DONE";
+    const after = done ? "MANUAL_DONE" : "NEEDS_USER";
+    if (task.status !== before || task.adapter === "mock")
+      return Response.json({ error: "任务状态已变化，请刷新后重试" }, { status: 409 });
+    return transaction(() => {
+      const result = run(
+        "UPDATE application_tasks SET status=?,updatedAt=? WHERE id=? AND userId=? AND status=?",
+        after, now(), taskId, user.id, before,
+      );
+      if (!result.changes) return Response.json({ error: "任务已在其他页面更改" }, { status: 409 });
+      addHistory(taskId, after, done ? "用户记录已自行申请，本次标记未发送邮件" : "用户撤销手动申请标记");
+      return Response.json({ ok: true, status: after });
+    });
+  }
 
   if (action === "retry") {
     if (!services().delivery) return Response.json({ error: "本站未启用邮件发送" }, { status: 403 });

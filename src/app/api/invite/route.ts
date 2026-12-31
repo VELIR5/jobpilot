@@ -1,3 +1,4 @@
+import { loginJson } from "@/infrastructure/request-body";
 import { z } from "zod";
 import { clearSession, findOrCreateOAuthUser, setSession } from "@/infrastructure/auth";
 import { consumeCode, sendLoginCode } from "@/infrastructure/login";
@@ -10,7 +11,7 @@ const schema = z.object({
 });
 
 export async function POST(request: Request) {
-  const input = schema.safeParse(await request.json().catch(() => null));
+  const input = schema.safeParse(await loginJson(request));
   if (!input.success)
     return Response.json({ error: "请核对邮箱、验证码并同意服务条款与隐私说明" }, { status: 400 });
   const { email, code } = input.data;

@@ -10,10 +10,16 @@ export async function submitSignIn(endpoint: "/api/gate", form: HTMLFormElement)
   return "";
 }
 
+const destination = /^\/(?:invite|profile|onboarding\/(?:resume|confirm|preferences)|tracker(?:\/(?:new|[a-f0-9-]{36}))?|matches(?:\/[a-f0-9-]{36})?|applications(?:\/confirm)?)?$/i;
+
+export function signInDestination(next: string | null) {
+  if (!next || next.length > 4096) return "/";
+  const [path] = next.split("?", 1);
+  if (!destination.test(path)) return "/";
+  return path + next.slice(path.length);
+}
+
 export function finishLogin() {
-  const next = new URLSearchParams(location.search).get("next") || "/";
-  let target: URL;
-  try { target = new URL(next, location.origin); } catch { target = new URL("/", location.origin); }
-  location.replace(target.origin === location.origin && next.startsWith("/") ? target.href : "/");
+  location.replace(signInDestination(new URLSearchParams(location.search).get("next")));
   return "";
 }

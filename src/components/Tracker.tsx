@@ -1,7 +1,9 @@
 "use client";
-import { useContext, useState } from "react";
+import { useEditGuard } from "./edit-guard";
+import { BoardTools } from "./BoardTools";
+import { useContext, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BookmarkPlus, CalendarDays, Check, ChevronRight, CircleCheck, ClipboardList, ExternalLink, FileText, Plus, Printer, Search, Trash2 } from "lucide-react";
-import { STAGES, STAGE_LABEL, localDay, reminders, calendarEntry, type Opportunity, type Stage, type StageEvent } from "@/domain/opportunities";
+import { STAGES, STAGE_LABEL, localDay, reminders, scheduled, boardCalendar, calendarEntry, type Opportunity, type Stage, type StageEvent } from "@/domain/opportunities";
 import type { prepareBrief } from "@/domain/insights";
 import { api, DataClient, download, message, useResource } from "./resource";
 
@@ -26,11 +28,11 @@ export function SaveToBoard({ source, go }: { source: { taskId: string } | { res
     {error && <span role="alert" className="error">{error}</span>}</div>;
 }
 
-export function Dashboard({ state, go }: { state: { services: { catalog: boolean; delivery: boolean }; resume?: { confirmed: boolean; fileName: string }; preference?: { rawText: string }; run?: { results?: unknown[] }; tasks: { status: string }[] }; go: Go }) {
-  const { data, error, reload } = useResource<Listing>("/api/opportunities");
+export function Dashboard({ state, go }: { state: { services: { catalog: boolean; delivery: boolean }; resume?: { confirmed: boolean; fileName: string }; preference?: { rawText: string }; run?: { results?: unknown[] }; tasks: { status: string }[]; waitingCount?: number }; go: Go }) {
+  const { data, error, reload } = useResource<Listing>("/api/opportunities?view=summary");
   const items = data?.items || [];
   const due = reminders(items);
-  const waiting = state.tasks.filter(t => ["WAITING", "NEEDS_USER", "FAILED"].includes(t.status)).length;
+  const waiting = state.waitingCount ?? state.tasks.filter(t => ["WAITING", "NEEDS_USER", "FAILED"].includes(t.status)).length;
   const resume = state.resume;
   const metrics: Array<[string, number | string, string]> = [
     ["跟进中的职位", data ? items.filter(v => v.stage !== "closed").length : "—", "/tracker"],
@@ -73,40 +75,70 @@ export function Dashboard({ state, go }: { state: { services: { catalog: boolean
 
 export function Tracker({ go, search }: { go: Go; search: string }) {
   const { data, error, reload } = useResource<Listing>("/api/opportunities");
+  const client = useContext(DataClient);
   const params = new URLSearchParams(search);
-  const [filter, setFilter] = useState<string>(STAGES.find(s => s === params.get("stage")) || (params.get("due") ? "due" : "all"));
+  const [filter, setFilter] = useState<string>(STAGES.find(s => s === params.get("stage")) || (params.get("due") ? "due" : params.get("agenda") ? "agenda" : "all"));
   const [query, setQuery] = useState("");
   const items = data?.items || [];
   const ready = new Set(reminders(items).map(v => v.id));
-  const visible = items.filter(v => (filter === "all" || filter === v.stage || (filter === "due" && ready.has(v.id))) &&
-    [v.company, v.title, v.notes, v.city, v.nextAction].join(" ").toLowerCase().includes(query.toLowerCase().trim()));
+  const calendar = scheduled(items);
+  const ordered = filter === "agenda" || filter === "due";
+  const keyword = query.toLowerCase().trim();
+  const visible = (ordered ? calendar : items).filter(v =>
+    (filter === "all" || filter === "agenda" || filter === v.stage || (filter === "due" && ready.has(v.id))) &&
+    (!keyword || [v.company, v.title, v.notes, v.city, v.nextAction].join(" ").toLowerCase().includes(keyword)));
+  const scheduledVisible = visible.filter(item => item.stage !== "closed" && item.dueDate);
+  const [limit, setLimit] = useState(60);
+  const [expanded, setExpanded] = useState<Partial<Record<Stage, number>>>({});
+  useEffect(() => { setLimit(60); setExpanded({}); }, [filter, query]);
   const backParams = new URLSearchParams();
   if (filter === "due") backParams.set("due", "1");
+  else if (filter === "agenda") backParams.set("agenda", "1");
   else if (filter !== "all") backParams.set("stage", filter);
   const backSearch = backParams.size ? "?" + backParams : "";
-  const stages = STAGES.filter(s => filter === "all" || filter === "due" || filter === s);
+  const stages = STAGES.filter(s => filter === "all" || filter === s);
   return <section>
     <div className="jp-section-title"><div><div className="jp-kicker">机会管理</div><h1>求职看板</h1></div>
       <button className="jp-btn" onClick={() => go("/tracker/new")}><Plus size={18}/>添加职位</button></div>
+    {client === api && <BoardTools reload={reload}/>}
     <div className="jp-tools"><label><Search size={17}/><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索公司、职位、城市或笔记" aria-label="搜索看板"/></label>
       <select aria-label="筛选阶段" value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="all">全部阶段 · {items.length}</option><option value="due">到期跟进 · {ready.size}</option>
+        <option value="agenda">全部日程 · {calendar.length}</option>
         {STAGES.map(stage => <option key={stage} value={stage}>{STAGE_LABEL[stage]} · {items.filter(item => item.stage === stage).length}</option>)}
       </select></div>
+    {!error && scheduledVisible.length > 0 && <div className="jp-line jp-agenda-tools">
+      <button className="jp-text-btn" type="button" onClick={() => setFilter(ordered ? "all" : "agenda")}>
+        {ordered ? "按阶段查看" : "按跟进日期查看"}</button>
+      <button type="button" className="jp-text-btn" onClick={() =>
+        download("JobPilot-follow-ups.ics", boardCalendar(scheduledVisible), "text/calendar;charset=utf-8")}>
+        <CalendarDays size={16}/>导出日历 · {scheduledVisible.length} 项</button>
+    </div>}
     {error ? <button onClick={reload}>{error} · 重试</button> : !data ? <p role="status">正在读取看板…</p> : !visible.length ?
       <div className="jp-box jp-quiet"><ClipboardList/><h2>{items.length ? "没有符合条件的记录" : "把机会放进看板"}</h2>
         <p>{items.length ? "试试其他关键词或查看全部阶段。" : "添加职位和下次跟进日期，随时查看你的求职进度。"}</p>
         <button onClick={() => { if (items.length) { setQuery(""); setFilter("all"); } else go("/tracker/new"); }}>{items.length ? "清除筛选" : "添加第一个职位"}</button></div> :
-      <div className={"jp-board" + (stages.length === 1 ? " jp-single" : "")}>
+      ordered ? <div className="jp-box jp-agenda">
+        {visible.slice(0, limit).map(v => <button className="jp-list-row" key={v.id}
+          onClick={() => go("/tracker/" + v.id + "?back=" + encodeURIComponent(backSearch))}>
+          <time dateTime={v.dueDate!} className={ready.has(v.id) ? "jp-overdue" : ""}>{v.dueDate}</time>
+          <div><b>{v.nextAction || "求职跟进"}</b><small>{v.title} · {v.company}</small></div>
+          <span className={"jp-stage " + v.stage}>{STAGE_LABEL[v.stage]}</span>
+        </button>)}
+        {visible.length > limit && <button className="jp-text-btn" onClick={() => setLimit(v => v + 60)}>查看更多日程</button>}
+      </div> : <div className={"jp-board" + (stages.length === 1 ? " jp-single" : "")}>
         {stages.map(stage => {
           const group = visible.filter(item => item.stage === stage);
+          const count = expanded[stage] || 40;
           return <section key={stage} className={"jp-lane " + stage}><h2><i/>{STAGE_LABEL[stage]} <span>{group.length}</span></h2>
-            {group.map(item => <button key={item.id} className="jp-card" onClick={() => go("/tracker/" + item.id + "?back=" + encodeURIComponent(backSearch))}>
+            {group.slice(0, count).map(item => <button key={item.id} className="jp-card" onClick={() => go("/tracker/" + item.id + "?back=" + encodeURIComponent(backSearch))}>
               <strong>{item.title}</strong><small>{item.company}{item.city && " · " + item.city}</small>
               {item.salary && <b>{item.salary}</b>}
               {item.nextAction && <p>{item.nextAction}</p>}
               {item.dueDate && stage !== "closed" && <span className={ready.has(item.id) ? "jp-overdue" : ""}><CalendarDays size={14}/>{item.dueDate}</span>}
             </button>)}
+            {group.length > count && <button className="jp-text-btn" onClick={() =>
+              setExpanded(v => ({ ...v, [stage]: count + 40 }))}>继续查看 · 余 {group.length - count} 条</button>}
             {!group.length && <small>暂无职位</small>}
           </section>;
         })}
@@ -159,28 +191,33 @@ function Existing({ id, go, resumeReady, search, analysisRevision }: { id: strin
 function Editor({ detail, go, resumeReady, back, analysisRevision }: { detail?: Detail; go: Go; resumeReady: boolean; back: string; analysisRevision?: string }) {
   const client = useContext(DataClient);
   const v = detail?.item;
+  const dirty = useEditGuard();
+  const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState("");
   const [description, setDescription] = useState(v?.description || "");
   const [stage, setStage] = useState<Stage>(v?.stage || "saved");
   async function save(form?: HTMLFormElement) {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true); setError("");
     const fields = form ? Object.fromEntries(new FormData(form)) : null;
     try {
       await client("/api/opportunities", !form ? "DELETE" : v ? "PATCH" : "POST", {
         id: v?.id, revision: v?.revision, ...fields, dueDate: fields?.dueDate || null,
       });
+      dirty.current = false;
       go(back);
     } catch (e) { setError(message(e)); }
-    finally { setBusy(false); }
+    finally { inFlight.current = false; setBusy(false); }
   }
   return <section className="jp-editor">
     <button className="back" onClick={() => go(back)}><ArrowLeft size={17}/> 返回看板</button>
     <h1>{v?.title || "添加职位"}</h1>
     <div className="jp-dash-grid">
-      <form className="jp-box form-grid" onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }}>
+      <form className="jp-box form-grid" onChange={() => { dirty.current = true; }} onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }}>
+        <fieldset className="jp-edit-fields" disabled={busy}>
         <div className="jp-columns">
           <label>职位名称<input name="title" required maxLength={240} defaultValue={v?.title} placeholder="例如 产品经理"/></label>
           <label>公司<input name="company" required maxLength={240} defaultValue={v?.company} placeholder="公司名称"/></label>
@@ -197,6 +234,7 @@ function Editor({ detail, go, resumeReady, back, analysisRevision }: { detail?: 
         </div>
         <label>下一步<input name="nextAction" maxLength={240} defaultValue={v?.nextAction} placeholder="如 确认二面时间"/></label>
         <label>私人笔记<textarea name="notes" rows={3} maxLength={4000} defaultValue={v?.notes} placeholder="记录沟通内容、面试问题或复盘"/></label>
+        </fieldset>
         {error && <p role="alert" className="error">{error}</p>}
         <button className="jp-btn" disabled={busy}>{busy ? "处理中…" : "保存到看板"}</button>
         {v && <div className="jp-line">

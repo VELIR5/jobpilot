@@ -38,7 +38,7 @@ describe("cross-client middleware", () => {
 
   it("keeps the existing browser cookie path unchanged", () => {
     vi.stubEnv("JOBPILOT_SESSION_SECRET", "test-session-secret");
-    vi.stubEnv("JOBPILOT_ACCESS_PASSWORD_HASH", "a".repeat(64));
+    vi.stubEnv("JOBPILOT_ACCESS_PASSWORD_HASH", "scrypt-v1:" + "b".repeat(32) + ":" + "a".repeat(64));
     const gate = gateToken();
     const response = proxy(request("/api/state", { cookies: { jobpilot_gate: gate, jobpilot_session: "user.sig" } }));
     expect(response.status).toBe(200);

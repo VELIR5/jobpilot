@@ -1,5 +1,6 @@
 import { vocabulary } from "@/domain/insights";
 import mammoth from "mammoth";
+import JSZip from "jszip";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 
@@ -9,23 +10,65 @@ export const RESUME_TYPES = [
   "text/plain",
 ] as const;
 
+// Check actual expanded bytes instead of trusting ZIP directory sizes. Mammoth
+// then receives the same immutable buffer. No entries are written to disk.
+async function checkDocument(bytes: Buffer) {
+  const zip = await JSZip.loadAsync(bytes);
+  const files = Object.values(zip.files);
+  if (!zip.file("word/document.xml") || files.length > 1500 || zip.file("word/vbaProject.bin"))
+    throw new Error("Unsupported Word document");
+  let total = 0;
+  for (const file of files) {
+    if (file.dir) continue;
+    let size = 0;
+    const limit = /\.(?:xml|rels)$/i.test(file.name) ? 4 * 1024 * 1024 : 12 * 1024 * 1024;
+    await new Promise<void>((resolve, reject) => {
+      const stream = file.nodeStream("nodebuffer");
+      stream.on("error", reject);
+      stream.on("end", resolve);
+      stream.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        total += chunk.length;
+        if (size > limit || total > 24 * 1024 * 1024) {
+          stream.pause();
+          reject(new Error("Word document expands beyond limit"));
+        }
+      });
+    });
+  }
+}
+
 export async function extractResumeText(bytes: Buffer, mimeType: string) {
-  if (mimeType === "text/plain") return bytes.toString("utf8");
+  if (mimeType === "text/plain") {
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+    catch { return new TextDecoder("gb18030", { fatal: true }).decode(bytes); }
+  }
   if (mimeType.includes("wordprocessingml")) {
+    await checkDocument(bytes);
     const result = await mammoth.extractRawText({ buffer: bytes });
-    return result.value;
+    return result.value.slice(0, 250000);
   }
   if (mimeType === "application/pdf") {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(path.join(process.cwd(), "node_modules", "pdfjs-dist", "legacy", "build", "pdf.worker.mjs")).href;
-    const loading = pdfjs.getDocument({ data: new Uint8Array(bytes), useWorkerFetch: false });
+    const loading = pdfjs.getDocument({
+      data: new Uint8Array(bytes), useWorkerFetch: false,
+      standardFontDataUrl: path.join(process.cwd(), "node_modules", "pdfjs-dist", "standard_fonts").replaceAll("\\", "/") + "/",
+      cMapUrl: path.join(process.cwd(), "node_modules", "pdfjs-dist", "cmaps").replaceAll("\\", "/") + "/",
+      cMapPacked: true,
+    });
     try {
       const document = await loading.promise;
       const pages: string[] = [];
+      let remaining = 250000;
       for (let pageNumber = 1; pageNumber <= Math.min(document.numPages, 30); pageNumber++) {
         const page = await document.getPage(pageNumber);
         const content = await page.getTextContent();
-        pages.push(content.items.map((item) => "str" in item ? item.str : "").join(" "));
+        const text = content.items.map((item) => "str" in item ? item.str : "").join(" ").slice(0, remaining);
+        pages.push(text);
+        page.cleanup();
+        remaining -= text.length;
+        if (remaining <= 0) break;
       }
       return pages.join("\n");
     } finally {

@@ -32,6 +32,7 @@ export const GET = authenticated((req, user) => {
       FROM job_reports WHERE handledAt IS NULL GROUP BY jobId,title,company,url,reason ORDER BY firstReport LIMIT 100`),
     hidden: all(`SELECT h.jobId,h.hiddenAt,j.title,j.company FROM hidden_jobs h LEFT JOIN jobs j ON j.id=h.jobId ORDER BY h.hiddenAt DESC`),
     sources: all("SELECT name,lastSuccessAt,lastItemCount,lastError IS NOT NULL failed FROM catalog_sources WHERE enabled=1 ORDER BY name LIMIT 100"),
+    detachedPayments: one("SELECT COUNT(*) n FROM orders WHERE status='review'")?.n,
     pendingOrders: one("SELECT COUNT(*) n FROM orders WHERE status='pending' AND createdAt<?", Date.now() - 3600000)?.n,
     activePasses: one("SELECT COUNT(DISTINCT userId) n FROM orders WHERE status='paid' AND validUntil>?", Date.now())?.n,
   });

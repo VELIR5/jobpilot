@@ -4,7 +4,7 @@ Page({
   onLoad(options) { this.id = options.id; this.load(); },
   async load() {
     try {
-      const state = await request("/api/state?matchLimit=30");
+      const state = await request("/api/state?view=detail&matchLimit=30&id=" + encodeURIComponent(this.id));
       const result = (state.run?.results || []).find(item => item.id === this.id);
       if (!result) throw new Error("岗位不存在或已刷新");
       const job = result.job;
