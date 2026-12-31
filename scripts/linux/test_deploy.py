@@ -4,6 +4,7 @@ import importlib.util
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -134,16 +135,46 @@ class DeploymentTests(unittest.TestCase):
             run.assert_not_called()
             migration.assert_not_called()
 
+    def test_bad_runtime_never_stops_service(self):
+        self.policy()
+        (self.data / "jobpilot.db").touch()
+        with patch.object(deploy, "build_release", return_value=self.root / B), \
+                patch.object(deploy, "run", side_effect=subprocess.CalledProcessError(1, "fixture")) as run, \
+                patch.object(deploy, "sqlite_backup") as backup:
+            with self.assertRaisesRegex(RuntimeError, "before service stop"):
+                deploy.deploy()
+            run.assert_called_once()
+            self.assertIn("--activation", run.call_args.args[0])
+            self.assertIn("--property=PrivateNetwork=yes", run.call_args.args[0])
+            self.assertTrue(run.call_args.kwargs["capture"])
+            backup.assert_not_called()
+            self.assertEqual((self.root / "current").resolve(), self.previous)
+            self.assertFalse((self.root / "transaction.json").exists())
+
+    def test_prepare_rejects_damaged_cache(self):
+        candidate = self.root / B
+        candidate.mkdir()
+        (candidate / ".build-complete").write_text(B)
+        (candidate / ".release.env").write_text("JOBPILOT_RELEASE_SHA=" + B + "\n")
+        with patch.object(deploy, "RELEASES", self.root):
+            with self.assertRaisesRegex(RuntimeError, "inconsistent"):
+                deploy.build_release(B)
+            (candidate / ".next-build").mkdir()
+            (candidate / ".next-build/BUILD_ID").write_text("fixture")
+            self.assertEqual(deploy.build_release(B), candidate)
+
     def test_failed_migration_restores_code_without_database_restore(self):
         self.policy()
         (self.data / "jobpilot.db").touch()
         with patch.object(deploy, "build_release", return_value=self.root / B), patch.object(deploy, "run") as run, \
+                patch.object(deploy, "check_runtime") as check_runtime, \
                 patch.object(deploy, "sqlite_backup") as backup, \
                 patch.object(deploy, "migrate", side_effect=RuntimeError("migration failed")), \
                 patch.object(deploy, "restore_runtime") as restore:
             with self.assertRaisesRegex(RuntimeError, "migration failed"):
                 deploy.deploy()
             self.assertEqual(run.call_args_list[0].args[0], ["systemctl", "stop", "jobpilot.service"])
+            check_runtime.assert_called_once_with(self.root / B, B)
             backup.assert_called_once_with(B)
             restore.assert_called_once_with(self.previous)
             self.assertEqual((self.root / "blocked-sha").read_text().strip(), B)

@@ -12,10 +12,6 @@ function timedOut(error: unknown) {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
 }
 
-export class MockSubmissionAdapter implements SubmissionAdapter {
-  async submit(taskId:string){ return {ok:true, reference:`mock-${taskId}`}; }
-}
-
 // Gmail: send through the Gmail API (messages/send), which works with the narrow gmail.send scope.
 // (Gmail's SMTP submission requires the full https://mail.google.com/ scope, which we deliberately do not
 // request.) The stored refresh token is exchanged for an access token per request; verify() sends nothing.

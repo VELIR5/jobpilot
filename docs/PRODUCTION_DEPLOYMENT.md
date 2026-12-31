@@ -2,7 +2,7 @@
 
 This reference controller targets a Debian systemd origin with Node 22.16+ and a persistent SQLite database. Confirm the actual host, service account, data paths, timers and proxy before applying it. The historical host description is not evidence that a timer runs on the current origin. A GitHub Release does not install this controller.
 
-**Before installing 0.2.1**, check the [launch guide](LAUNCH.md) and run `npm run preflight:production` in the runtime environment. Ensure a working identity provider and a new site gate or explicitly selected public signup. Keep the original session secret for Gmail data. An unconfigured login can lock out all users even when the HTTP health endpoint is green.
+**Before installing 0.2.2**, check the [launch guide](LAUNCH.md) and run `npm run preflight:production` in the runtime environment. Ensure a working identity provider and a new site gate or explicitly selected public signup. Keep the original session secret for Gmail data. An unconfigured login can lock out all users even when the HTTP health endpoint is green.
 
 ## Release contract
 
@@ -29,6 +29,10 @@ production environment file. The build database, uploads and npm cache are
 isolated and deleted after success. Compilation or dependency failures leave the
 live process untouched. These steps do not send application emails.
 
+The 0.2.2 controller also verifies the build marker and build ID before reusing a candidate. Immediately before activation it runs `node scripts/preflight.mjs --activation` with systemd loading the operator environment in a read-only, network-isolated service. This checks the access mode, session secret, login provider, public HTTPS origin and any enabled sales configuration. Failure preserves the existing process and records the blocked SHA. The operator must install the updated controller separately. Existing controllers do not gain this check through a Git push.
+
+For a private site, prepare a protected copy of `.env` and run the new `node /path/to/reviewed/jobpilot/scripts/set-gate.mjs` from that directory. Apply the new scrypt gate at cutover. Retain the old configuration for a coordinated rollback. A legacy gate will no longer authenticate users.
+
 Activation stops **only** `jobpilot.service`, creates and integrity-checks a
 consistent SQLite backup using Python's SQLite backup API, runs the additive
 schema initializer, atomically switches `/opt/jobpilot-deploy/current`, and
@@ -44,7 +48,7 @@ Persistent paths do not move:
 - SQLite: `/opt/jobpilot/data/JobPilot/jobpilot.db`.
 - Uploaded resumes: `/opt/jobpilot/data/uploads`.
 - Optional operator feeds: `/opt/jobpilot/config/job-feeds.json`, copied only
-  after the build; it is absent on the current origin.
+  after the build when present.
 - Backups and deployment state: `/opt/jobpilot-deploy/` (root-only).
 
 ## One-time reviewed installation

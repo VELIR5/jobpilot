@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { structureResume } from "./resume-parser";
+import { docxResume, pdfResume } from "../../scripts/resume-fixtures.mjs";
+import { extractResumeText, RESUME_TYPES, structureResume } from "./resume-parser";
 
 describe("structureResume",()=>{
   it("extracts deterministic resume fields without inventing facts",()=>{
@@ -15,5 +16,27 @@ describe("structureResume",()=>{
     expect(result.city).toBe("杭州");
     expect(result.skills).toEqual(expect.arrayContaining(["Java","Go"]));
     expect(result.skills).not.toContain("JavaScript");
+  });
+});
+
+describe("resume attachments", () => {
+  it("extracts selectable text from a generated PDF", async () => {
+    const text = await extractResumeText(pdfResume(), RESUME_TYPES[0]);
+    expect(text).toContain("Python and SQL");
+  }, 15_000);
+
+  it("reads a compressed DOCX with Chinese and English content", async () => {
+    const text = await extractResumeText(await docxResume("数据分析，熟悉 Python 和 SQL"), RESUME_TYPES[1]);
+    expect(text).toContain("数据分析，熟悉 Python 和 SQL");
+  });
+
+  it("stops a large Word document at the expansion limit", async () => {
+    const bytes = await docxResume("a".repeat(4 * 1024 * 1024));
+    await expect(extractResumeText(bytes, RESUME_TYPES[1])).rejects.toThrow("beyond limit");
+  });
+
+  it("decodes UTF-8 and legacy Chinese plain text", async () => {
+    expect(await extractResumeText(Buffer.from("简历"), RESUME_TYPES[2])).toBe("简历");
+    expect(await extractResumeText(Buffer.from([0xbc, 0xf2, 0xc0, 0xfa]), RESUME_TYPES[2])).toBe("简历");
   });
 });

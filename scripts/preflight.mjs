@@ -1,9 +1,11 @@
+import { gateFormat } from "../src/infrastructure/gate-format.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { publicHttps as https, readMerchant, salesPrice, usableEmail as email } from "../src/infrastructure/merchant.mjs";
 import { isAbsolute } from "node:path";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 const e = process.env;
+const activation = process.argv.includes("--activation");
 const production = process.argv.includes("--production") || process.argv.includes("--live");
 const sales = e.JOBPILOT_SALES === "1";
 const checks = [];
@@ -13,7 +15,7 @@ function inspect(label, ok, required = true) {
 const [major, minor] = process.versions.node.split(".").map(Number);
 inspect("Node.js >= 22.16", major > 22 || major === 22 && minor >= 16);
 inspect("Random session secret configured (length only)", e.JOBPILOT_SESSION_SECRET?.length >= 32 && e.JOBPILOT_SESSION_SECRET !== "random-session-signing-secret");
-const modernGate = /^scrypt-v1:[a-f0-9]{32}:[a-f0-9]{64}$/.test(e.JOBPILOT_ACCESS_PASSWORD_HASH || "");
+const modernGate = gateFormat.test(e.JOBPILOT_ACCESS_PASSWORD_HASH || "");
 inspect("Scrypt access gate (npm run gate:set) or explicit public signup", e.JOBPILOT_PUBLIC_SIGNUP === "1" || modernGate);
 const resend = !!(e.RESEND_API_KEY && email(e.RESEND_FROM_ADDRESS));
 const google = !!(e.GOOGLE_OAUTH_CLIENT_ID && e.GOOGLE_OAUTH_CLIENT_SECRET && e.JOBPILOT_PUBLIC_URL);
@@ -21,7 +23,7 @@ inspect("Verified login provider configured", resend || google);
 inspect("Resend configuration", resend, false);
 inspect("Google configuration", google, false);
 inspect("WeChat configuration", e.WECHAT_MINIAPP_APP_ID && e.WECHAT_MINIAPP_APP_SECRET, false);
-inspect("Public HTTPS origin", https(e.JOBPILOT_PUBLIC_URL) && /^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(e.JOBPILOT_PUBLIC_URL), production || sales);
+inspect("Public HTTPS origin", https(e.JOBPILOT_PUBLIC_URL) && /^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(e.JOBPILOT_PUBLIC_URL), production || sales || activation);
 inspect("Operator and support mailbox", e.JOBPILOT_OPERATOR?.trim() && email(e.JOBPILOT_SUPPORT_EMAIL), production || sales);
 inspect("Storage region and policy details", e.JOBPILOT_STORAGE_REGION?.trim() && https(e.JOBPILOT_PRIVACY_DETAILS_URL), production || sales);
 inspect("Owner mailbox", email(e.JOBPILOT_OWNER_EMAIL), production);
@@ -33,7 +35,7 @@ try {
     const parsed = JSON.parse(raw);
     feed = (Array.isArray(parsed) ? parsed : parsed.feeds).some(f => f.enabled !== false && f.id && f.name && https(f.url));
   }
-} catch { inspect("Catalog JSON is readable", false); }
+} catch { inspect("Catalog JSON is readable", false, !activation && e.JOBPILOT_ENABLE_CATALOG !== "0"); }
 const web = e.JOBPILOT_CATALOG_WEB_SEARCH === "1" && https(e.JOBPILOT_MODEL_BASE_URL) && e.JOBPILOT_MODEL_NAME && e.JOBPILOT_MODEL_API_KEY;
 const hosted = e.JOBPILOT_PUBLIC_SIGNUP === "1" || sales;
 const catalog = e.JOBPILOT_ENABLE_CATALOG === "1" || (!hosted && e.JOBPILOT_ENABLE_CATALOG === undefined);

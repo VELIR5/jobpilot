@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
+import { docxResume, pdfResume } from "./resume-fixtures.mjs";
 import { chromium } from "playwright-core";
 
 export async function verifyInChrome(origin, fixture) {
@@ -76,6 +77,15 @@ export async function verifyInChrome(origin, fixture) {
     await page.locator("summary").filter({ hasText: "管理已上传的简历" }).click();
     const [attachment] = await Promise.all([page.waitForEvent("download"), page.getByText("原始文件", { exact: true }).click()]);
     assert.deepEqual(await readFile(await attachment.path()), resume);
+    for (const file of [
+      { name: "fixture.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: await docxResume() },
+      { name: "fixture.pdf", mimeType: "application/pdf", buffer: pdfResume() },
+    ]) {
+      const response = await context.request.post(origin + "/api/resume", { multipart: { file } });
+      assert.equal(response.status(), 200, file.name);
+      const parsed = JSON.parse((await response.json()).versions[0].parsedJson);
+      assert.ok(parsed.skills.includes("SQL") && parsed.skills.includes("Python"), file.name);
+    }
     await button("注销账户").click();
     await page.getByRole("textbox", { name: /确认删除/ }).fill("注销账户");
     await button("永久注销").click();

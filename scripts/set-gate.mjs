@@ -1,3 +1,4 @@
+import { gateOptions } from "../src/infrastructure/gate-format.mjs";
 import { randomBytes, scryptSync } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
@@ -38,7 +39,7 @@ const value = await prompt("New access password (12–512 characters, hidden): "
 if (value.length < 12 || value.length > 512 || !value.trim() || value !== await prompt("Repeat password: "))
   throw new Error("Password length or confirmation mismatch. Configuration unchanged.");
 const salt = randomBytes(16).toString("hex");
-const digest = scryptSync(value, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }).toString("hex");
+const digest = scryptSync(value, salt, 32, gateOptions).toString("hex");
 const line = 'JOBPILOT_ACCESS_PASSWORD_HASH="scrypt-v1:' + salt + ':' + digest + '"';
 const pattern = /^[ \t]*(?:export[ \t]+)?JOBPILOT_ACCESS_PASSWORD_HASH[ \t]*=.*$/gm;
 if ((original.match(pattern) || []).length > 1) throw new Error("Remove duplicate gate entries before updating.");

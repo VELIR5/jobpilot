@@ -33,7 +33,7 @@ export const POST = authenticated(async (req, user) => {
   try {
     text = await extractResumeText(bytes, mime);
   } catch {
-    return Response.json({ error: "无法读取这份简历，请确认文件未加密或损坏" }, { status: 422 });
+    return Response.json({ error: "无法读取简历，请检查文件是否加密、损坏或包含过大的嵌入内容" }, { status: 422 });
   }
   if (text.trim().length < 20) return Response.json({ error: "没有提取到足够文字；扫描版 PDF 请先进行 OCR" }, { status: 422 });
 

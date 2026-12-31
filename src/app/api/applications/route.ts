@@ -102,11 +102,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
         resume.currentVersionId,
         key,
         gate.status,
-        item.applicationType === "mock"
-          ? "mock"
-          : item.applicationType === "verified_email" && gate.status === "WAITING"
-            ? "email"
-            : "manual",
+        item.applicationType === "verified_email" && gate.status === "WAITING" ? "email" : "manual",
         null,
         null,
         0,

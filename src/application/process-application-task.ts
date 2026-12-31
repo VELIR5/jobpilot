@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { buildApplicationEmail } from "@/domain/application-email";
 import { getEmailSender, makeAdapter } from "@/infrastructure/email-auth";
 import { id, now, one, run, transaction } from "@/infrastructure/db";
-import { MockSubmissionAdapter } from "@/infrastructure/submission";
+import { ownedAttachment } from "@/infrastructure/privacy";
 
 type User = { id: string; email: string; role: string };
 type TaskStatus = "WAITING" | "PROCESSING" | "SUCCESS" | "FAILED" | "NEEDS_USER" | "CANCELLED";
@@ -127,7 +127,7 @@ export async function processApplicationTask(user: User, taskId: string): Promis
       : null;
     const resume = task
       ? one<any>(
-          "SELECT v.parsedJson,r.filePath,r.fileName FROM resume_versions v JOIN resumes r ON r.id=v.resumeId WHERE v.id=? AND r.userId=?",
+          "SELECT v.parsedJson,r.id,r.filePath,r.fileName FROM resume_versions v JOIN resumes r ON r.id=v.resumeId WHERE v.id=? AND r.userId=?",
           task.resumeVersionId,
           user.id,
         )
@@ -135,6 +135,9 @@ export async function processApplicationTask(user: User, taskId: string): Promis
 
     if (!task || !job || !resume?.filePath || !resume?.fileName)
       return finishTask(user.id, taskId, claimed, "FAILED", "任务关联的岗位或简历版本已不可用", "TASK_DATA_MISSING");
+    const attachment = ownedAttachment(resume);
+    if (!attachment)
+      return finishTask(user.id, taskId, claimed, "FAILED", "简历附件位置已变更，请重新上传并核对", "TASK_DATA_MISSING");
     const manualRecipient = String(task.manualRecipientEmail || "").trim().toLowerCase();
     const userConfirmedRecipient = isEmail(manualRecipient);
     if (!userConfirmedRecipient && job.sourceType === "catalog_feed") {
@@ -150,9 +153,7 @@ export async function processApplicationTask(user: User, taskId: string): Promis
       return finishTask(user.id, taskId, claimed, "FAILED", "职位来源尚未核验，已停止自动投递", "SOURCE_NOT_VERIFIED");
 
     let response: { ok: boolean; reference?: string; error?: string };
-    if (job.applicationType === "mock" && !userConfirmedRecipient) {
-      response = await new MockSubmissionAdapter().submit(task.id);
-    } else if (userConfirmedRecipient || (job.applicationType === "verified_email" && job.applicationEmail)) {
+    if (userConfirmedRecipient || (job.applicationType === "verified_email" && job.applicationEmail)) {
       const recipient = userConfirmedRecipient ? manualRecipient : String(job.applicationEmail).trim().toLowerCase();
       if (!isEmail(recipient))
         return finishTask(user.id, taskId, claimed, "FAILED", "收件邮箱格式无效，请重新核对", "RECIPIENT_CHANGED");
@@ -199,7 +200,7 @@ export async function processApplicationTask(user: User, taskId: string): Promis
         to: recipient,
         subject: mail.subject,
         text: mail.text,
-        resumePath: resume.filePath,
+        resumePath: attachment,
         resumeName: resume.fileName,
         replyTo: user.email,
         fromName: candidate.name || undefined,

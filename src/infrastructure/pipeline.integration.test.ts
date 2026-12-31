@@ -186,3 +186,13 @@ it("keeps the app views bounded and reserves full details for the requested reco
   expect(first.tasks[0].history).toBeUndefined();
   expect((await view("overview")).waitingCount).toBe(31);
 });
+
+it("rejects a version that points outside the configured attachment directory", async () => {
+  const { body } = await choose();
+  const { taskIds } = await (await queue(req("applications", body))).json();
+  run("UPDATE resumes SET filePath=? WHERE userId=?", "unrelated-file.txt", identity.id);
+  const network = vi.spyOn(globalThis, "fetch");
+  const response = await processTask(req("applications/process", { id: taskIds[0], confirmed: true }));
+  expect(await response.json()).toMatchObject({ ok: false, status: "FAILED" });
+  expect(network).not.toHaveBeenCalled();
+});

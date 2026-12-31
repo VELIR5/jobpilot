@@ -1191,7 +1191,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
               <div>
                 <b>{t.jobTitle || `任务 ${t.id.slice(-6)}`}</b>
                 <span className={`status ${t.status.toLowerCase()}`}>
-                  {statusText[t.status]}
+                  {t.adapter === "mock" ? "历史模拟记录" : statusText[t.status]}
                 </span>
               </div>
               <p>
@@ -1210,7 +1210,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
               <details className="jp-mail"><summary>处理历史 · {t.history.length}</summary>
                 {t.history.map((event: any) => <p key={event.id}>{new Date(event.createdAt).toLocaleString("zh-CN")} · {event.reason}</p>)}
               </details>
-              {t.status === "SUCCESS" && t.providerReference && (
+              {t.status === "SUCCESS" && t.adapter === "email" && t.providerReference && (
                 <p className="task-hint">邮件服务回执已保存；“成功”表示服务已接收请求，不代表对方已阅读或回复。</p>
               )}
               {t.resumeName && <p>投递简历 · {t.resumeName}</p>}
@@ -1233,7 +1233,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
               )}
               {(["WAITING", "PROCESSING", "FAILED"].includes(t.status) || (t.adapter === "email" && t.status === "NEEDS_USER")) && (
                 <div className="task-actions">
-                  {state.services?.delivery && t.status === "WAITING" && ["email", "mock"].includes(t.adapter) && (
+                  {state.services?.delivery && t.status === "WAITING" && t.adapter === "email" && (
                     <button
                       className="retry"
                       disabled={taskBusy === t.id}

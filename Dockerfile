@@ -20,7 +20,7 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json /app/next.config.mjs ./
 COPY --from=builder /app/config ./config
 COPY --from=builder /app/scripts/preflight.mjs /app/scripts/release-status.mjs ./scripts/
-COPY --from=builder /app/src/infrastructure/merchant.mjs ./src/infrastructure/
+COPY --from=builder /app/src/infrastructure/merchant.mjs /app/src/infrastructure/gate-format.mjs ./src/infrastructure/
 RUN mkdir -p /var/lib/jobpilot /app/.next-build/cache && chown -R node:node /var/lib/jobpilot /app/.next-build/cache
 USER node
 EXPOSE 3000
