@@ -1,6 +1,6 @@
 import { services } from "@/domain/controls";
 import { all, id, now, one, run, transaction } from "@/infrastructure/db";
-import { matchJob } from "@/domain/matching";
+import { prepareMatcher } from "@/domain/matching";
 import { authenticated } from "@/infrastructure/api";
 import { searchCatalogJobs } from "@/infrastructure/job-catalog";
 import { MATCH_RESULT_STORAGE_LIMIT } from "@/domain/match-visibility";
@@ -44,8 +44,9 @@ export const POST = authenticated(async (request, user) => {
     excludeUrls: priorUrls,
     excludeFingerprints: [...priorFingerprints],
   });
+  const score = prepareMatcher({ ...candidate, city: wantedCity }, preference);
   const scored = catalog.jobs
-    .map((job) => ({ job, match: matchJob({ ...candidate, city: wantedCity }, preference, job) }))
+    .map((job) => ({ job, match: score(job) }))
     .sort((a, b) => b.match.score - a.match.score || a.job.id.localeCompare(b.job.id))
     .slice(0, MATCH_RESULT_STORAGE_LIMIT);
   if (!scored.length && one(

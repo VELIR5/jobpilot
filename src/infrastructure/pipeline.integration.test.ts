@@ -5,7 +5,7 @@ import { findOrCreateOAuthUser } from "./auth";
 import { GET as snapshot } from "@/app/api/state/route";
 import { POST as match } from "@/app/api/matches/route";
 import { POST as select } from "@/app/api/matches/select/route";
-import { POST as queue } from "@/app/api/applications/route";
+import { POST as queue, PATCH as changeTask } from "@/app/api/applications/route";
 import { POST as processTask } from "@/app/api/applications/process/route";
 import { POST as report, PATCH as moderate } from "@/app/api/reports/route";
 import { GET as operations } from "@/app/api/operations/route";
@@ -194,5 +194,32 @@ it("rejects a version that points outside the configured attachment directory", 
   const network = vi.spyOn(globalThis, "fetch");
   const response = await processTask(req("applications/process", { id: taskIds[0], confirmed: true }));
   expect(await response.json()).toMatchObject({ ok: false, status: "FAILED" });
+  expect(network).not.toHaveBeenCalled();
+});
+
+it("does not dispatch a queued posting after its description or location changes", async () => {
+  const { body } = await choose();
+  const { taskIds } = await (await queue(req("applications", body))).json();
+  await refresh({ ...posting, description: "Changed duties: maintain hardware at a new work site." });
+  const network = vi.spyOn(globalThis, "fetch");
+  const response = await processTask(req("applications/process", { id: taskIds[0], confirmed: true }));
+  expect(await response.json()).toMatchObject({ ok: false, status: "FAILED" });
+  expect(one("SELECT errorCode FROM application_tasks WHERE id=?", taskIds[0]).errorCode).toBe("JOB_UNAVAILABLE");
+  expect(network).not.toHaveBeenCalled();
+});
+
+it("records and reopens a manual application without generating a delivery receipt", async () => {
+  vi.stubEnv("JOBPILOT_ENABLE_DELIVERY", "0");
+  const { body } = await choose();
+  const created = await (await queue(req("applications", body))).json();
+  const id = created.statuses[0].id;
+  const update = (action: string) => changeTask(req("applications", { id, action }, "PATCH"));
+  const network = vi.spyOn(globalThis, "fetch");
+  expect((await update("completed")).status).toBe(200);
+  expect((await update("completed")).status).toBe(409);
+  expect((await current()).tasks[0]).toMatchObject({ status: "MANUAL_DONE", providerReference: null, submittedAt: null });
+  expect((await (await snapshot(req("state?view=overview"))).json()).waitingCount).toBe(0);
+  expect((await update("reopen")).status).toBe(200);
+  expect((await current()).tasks[0].status).toBe("NEEDS_USER");
   expect(network).not.toHaveBeenCalled();
 });

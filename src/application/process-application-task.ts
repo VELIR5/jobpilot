@@ -5,10 +5,11 @@ import { createHash } from "node:crypto";
 import { buildApplicationEmail } from "@/domain/application-email";
 import { getEmailSender, makeAdapter } from "@/infrastructure/email-auth";
 import { id, now, one, run, transaction } from "@/infrastructure/db";
+import { confirmationId } from "./confirmation";
 import { ownedAttachment } from "@/infrastructure/privacy";
 
 type User = { id: string; email: string; role: string };
-type TaskStatus = "WAITING" | "PROCESSING" | "SUCCESS" | "FAILED" | "NEEDS_USER" | "CANCELLED";
+type TaskStatus = (typeof import("@/domain/application").APPLICATION_STATUSES)[number];
 
 export type ProcessApplicationResult = {
   ok: boolean;
@@ -121,7 +122,7 @@ export async function processApplicationTask(user: User, taskId: string): Promis
     const task = one<any>("SELECT * FROM application_tasks WHERE id=? AND userId=?", taskId, user.id);
     const job = task
       ? one<any>(
-          "SELECT j.title,j.company,j.applicationType,j.applicationEmail,j.sourceEvidenceJson,s.verified sourceVerified,s.sourceType,s.url sourceUrl,j.catalogSourceKey,EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=j.id) hidden,j.expiresAt,j.lastSeenAt,j.catalogState,EXISTS(SELECT 1 FROM catalog_sources cs WHERE cs.id=j.catalogSourceKey AND cs.enabled=1) sourceEnabled FROM jobs j JOIN sources s ON s.id=j.sourceId WHERE j.id=?",
+          "SELECT j.title,j.company,j.city,j.workMode,j.description,j.applicationUrl,j.applicationType,j.applicationEmail,j.sourceEvidenceJson,s.verified sourceVerified,s.sourceType,s.url sourceUrl,j.catalogSourceKey,EXISTS(SELECT 1 FROM hidden_jobs h WHERE h.jobId=j.id) hidden,j.expiresAt,j.lastSeenAt,j.catalogState,EXISTS(SELECT 1 FROM catalog_sources cs WHERE cs.id=j.catalogSourceKey AND cs.enabled=1) sourceEnabled FROM jobs j JOIN sources s ON s.id=j.sourceId WHERE j.id=?",
           task.jobId,
         )
       : null;
@@ -171,6 +172,9 @@ export async function processApplicationTask(user: User, taskId: string): Promis
       if (!userConfirmedRecipient && job.sourceType === "catalog_feed" &&
           (task.reviewedTitle !== job.title || task.reviewedCompany !== job.company))
         return finishTask(user.id, taskId, claimed, "FAILED", "公司或岗位已变化，请重新核对", "JOB_UNAVAILABLE");
+      if (!userConfirmedRecipient && task.reviewedDigest &&
+          task.reviewedDigest !== confirmationId({ ...job, id: task.jobId }))
+        return finishTask(user.id, taskId, claimed, "FAILED", "岗位内容或申请入口已变化，请重新核对", "JOB_UNAVAILABLE");
       const mail = buildApplicationEmail(candidate, { title: job.title, company: job.company });
       const sourceEvidence =
         task.sourceEvidenceJson ||

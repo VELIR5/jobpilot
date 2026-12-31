@@ -18,7 +18,7 @@ import {
   type CatalogSettings,
   type NormalizedCatalogJob,
 } from "@/domain/job-catalog";
-import { sameCity } from "@/domain/matching";
+import { cityMatcher } from "@/domain/matching";
 import {
   isPublicConfiguredUrl,
   isSafeConfiguredUrl,
@@ -769,6 +769,7 @@ function rowToCatalogJob(row: any): CatalogMatchJob {
 export function searchCatalogJobs(query: CatalogSearchQuery) {
   const at = new Date();
   const settings = catalogSettings();
+  const inCity = cityMatcher(query.city);
   const excludedUrls = new Set((query.excludeUrls || []).map(cleanUrl));
   const excludedFingerprints = new Set(query.excludeFingerprints || []);
   const rows = all<any>(
@@ -787,7 +788,7 @@ export function searchCatalogJobs(query: CatalogSearchQuery) {
   let previouslySeen = 0;
   const seen = new Set<string>();
   for (const row of rows) {
-    if (query.city && !sameCity(row.city, query.city)) continue;
+    if (!inCity(row.city)) continue;
     const job = rowToCatalogJob(row);
     if ((excludedUrls.size && (excludedUrls.has(cleanUrl(job.source.url)) || excludedUrls.has(cleanUrl(job.applicationUrl)))) ||
         excludedFingerprints.has(job.jobFingerprint)) { previouslySeen++; continue; }

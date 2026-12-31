@@ -140,7 +140,7 @@ export async function GET(request: Request) {
       const page = Math.max(1, Math.min(1_000_000, Math.floor(Number(params.get("page")) || 1)));
       const size = 30;
       const tasks = all(
-        `SELECT t.id,t.status,t.errorSummary,COALESCE(t.reviewedTitle,j.title) jobTitle,
+        `SELECT t.id,CASE WHEN t.adapter='mock' THEN 'SIMULATION' ELSE t.status END status,t.errorSummary,COALESCE(t.reviewedTitle,j.title) jobTitle,
          COALESCE(t.reviewedCompany,j.company) company
          FROM application_tasks t JOIN jobs j ON j.id=t.jobId
          WHERE t.userId=? ORDER BY t.updatedAt DESC,t.rowid DESC LIMIT ? OFFSET ?`,

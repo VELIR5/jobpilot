@@ -40,7 +40,8 @@ const labels: Record<string, string> = {
 const statusText: any = {
   WAITING: "等待发送",
   PROCESSING: "处理中",
-  SUCCESS: "成功",
+  SUCCESS: "邮件服务已接收",
+  MANUAL_DONE: "已手动申请",
   FAILED: "失败",
   NEEDS_USER: "需要用户处理",
   CANCELLED: "已取消",
@@ -986,8 +987,10 @@ function failureHint(t: any): string {
 }
 function Applications({ state, reload, go }: { state: State; reload: any; go: (path: string) => void }) {
   const [taskQuery, setTaskQuery] = useState("");
+  const [taskLimit, setTaskLimit] = useState(30);
   const [taskStatus, setTaskStatus] = useState("");
   const [taskBusy, setTaskBusy] = useState<string | null>(null);
+  useEffect(() => setTaskLimit(30), [taskQuery, taskStatus]);
   const [taskFailure, setTaskFailure] = useState<{ id: string; message: string } | null>(null);
   const [manualTo, setManualTo] = useState("");
   const [manualCompany, setManualCompany] = useState("");
@@ -1095,7 +1098,9 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
       setTaskBusy(null);
     }
   };
-  const changeTask = async (task: any, action: "manual" | "cancel") => {
+  const changeTask = async (task: any, action: "manual" | "cancel" | "completed" | "reopen") => {
+    if (taskBusy) return;
+    if (action === "completed" && !window.confirm("确认已自行申请该职位？本次操作只记录进度，不会发送邮件。")) return;
     setTaskBusy(task.id);
     setTaskFailure(null);
     try {
@@ -1186,7 +1191,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
             </select>
           </div>
           {!filteredTasks.length && <p role="status">没有符合筛选条件的投递记录。</p>}
-          {filteredTasks.map((t: any) => (
+          {filteredTasks.slice(0, taskLimit).map((t: any) => (
             <article className="task" key={t.id}>
               <div>
                 <b>{t.jobTitle || `任务 ${t.id.slice(-6)}`}</b>
@@ -1205,7 +1210,8 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
                     : "需要在官方入口手动申请"}
               </p>
               <p>
-                {t.errorSummary || t.history.at(-1)?.reason || "状态已更新"}
+                {t.status === "MANUAL_DONE" ? "你已记录自行申请。此标记不代表招聘方或邮件服务已确认收件。" :
+                  t.adapter === "mock" ? "历史演示任务，无真实邮件回执。" : t.errorSummary || t.history.at(-1)?.reason || "状态已更新"}
               </p>
               <details className="jp-mail"><summary>处理历史 · {t.history.length}</summary>
                 {t.history.map((event: any) => <p key={event.id}>{new Date(event.createdAt).toLocaleString("zh-CN")} · {event.reason}</p>)}
@@ -1226,17 +1232,24 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
                   busy={taskBusy === t.id}
                 />
               )}
-              {t.adapter === "manual" && listingLink(t.applicationUrl) && (
+              {(t.adapter === "manual" || t.status === "NEEDS_USER") && listingLink(t.applicationUrl) && (
                 <a href={listingLink(t.applicationUrl) ?? undefined} target="_blank" rel="noreferrer">
                   打开官方申请入口
                 </a>
+              )}
+              {t.adapter !== "mock" && ["NEEDS_USER", "MANUAL_DONE"].includes(t.status) && (
+                <div className="task-actions">
+                  <button disabled={!!taskBusy} onClick={() => void changeTask(t, t.status === "MANUAL_DONE" ? "reopen" : "completed")}>
+                    {t.status === "MANUAL_DONE" ? "撤销手动标记" : "标记已手动申请"}
+                  </button>
+                </div>
               )}
               {(["WAITING", "PROCESSING", "FAILED"].includes(t.status) || (t.adapter === "email" && t.status === "NEEDS_USER")) && (
                 <div className="task-actions">
                   {state.services?.delivery && t.status === "WAITING" && t.adapter === "email" && (
                     <button
                       className="retry"
-                      disabled={taskBusy === t.id}
+                      disabled={!!taskBusy}
                       onClick={() => void processTask(t, false)}
                     >
                       <span className="loading-label">
@@ -1248,7 +1261,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
                   {state.services?.delivery && t.adapter === "email" && !["JOB_UNAVAILABLE", "RECIPIENT_CHANGED"].includes(t.errorCode) && ["FAILED", "NEEDS_USER"].includes(t.status) && (
                     <button
                       className="retry"
-                      disabled={taskBusy === t.id}
+                      disabled={!!taskBusy}
                       onClick={() => void processTask(t, true)}
                     >
                       <span className="loading-label">
@@ -1257,7 +1270,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
                       </span>
                     </button>
                   )}
-                  {t.status === "WAITING" && <button disabled={taskBusy === t.id} onClick={() => void changeTask(t, "cancel")}>取消投递</button>}
+                  {t.status === "WAITING" && <button disabled={!!taskBusy} onClick={() => void changeTask(t, "cancel")}>取消投递</button>}
                   {t.status === "PROCESSING" && (
                     <button type="button" disabled>
                       <span className="loading-label"><RefreshCw className="spin" />正在处理中…</span>
@@ -1265,7 +1278,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
                   )}
                   {["FAILED", "WAITING"].includes(t.status) && (
                     <button
-                      disabled={taskBusy === t.id}
+                      disabled={!!taskBusy}
                       onClick={() => void changeTask(t, "manual")}
                     >
                       转为手动处理
@@ -1275,6 +1288,9 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
               )}
             </article>
           ))}
+          {filteredTasks.length > taskLimit && <button className="jp-outline" onClick={() => setTaskLimit(n => n + 30)}>
+            查看更多投递 · 余 {filteredTasks.length - taskLimit} 条
+          </button>}
         </div>
       )}
     </section>

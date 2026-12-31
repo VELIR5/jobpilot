@@ -39,7 +39,7 @@ export const POST = authenticated(async (request, user) => {
       if (!job || one("SELECT 1 FROM hidden_jobs WHERE jobId=?", job.id)) return problem("未找到岗位", 404);
       const existing = one<{ id: string }>("SELECT id FROM opportunities WHERE userId=? AND jobId=?", user.id, job.id);
       if (existing) return json({ id: existing.id, existing: true });
-      const stage: Stage = job.status === "SUCCESS" ? "applied" : "saved";
+      const stage: Stage = ["SUCCESS", "MANUAL_DONE"].includes(job.status) ? "applied" : "saved";
       const data = entry.parse({ title: job.reviewedTitle || job.title, company: job.reviewedCompany || job.company, city: job.city || "",
         url: /^https?:\/\//i.test(job.applicationUrl) ? job.applicationUrl : "", description: job.description || "", stage });
       return json({ id: addOpportunity(user.id, data, job.id) }, 201);

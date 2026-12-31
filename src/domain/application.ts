@@ -1,4 +1,4 @@
-export const APPLICATION_STATUSES = ["WAITING","PROCESSING","SUCCESS","FAILED","NEEDS_USER","CANCELLED"] as const;
+export const APPLICATION_STATUSES = ["WAITING","PROCESSING","SUCCESS","MANUAL_DONE","FAILED","NEEDS_USER","CANCELLED"] as const;
 export function submissionEligibility(input: { sourceVerified: boolean; resumeConfirmed: boolean; applicationType: string }) {
   if (!input.sourceVerified) return { allowed: false, status: "NEEDS_USER", reason: "职位来源尚未核验" };
   if (!input.resumeConfirmed) return { allowed: false, status: "FAILED", reason: "简历尚未确认" };

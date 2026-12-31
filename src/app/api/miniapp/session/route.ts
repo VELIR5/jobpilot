@@ -55,8 +55,6 @@ export async function PUT(request: Request) {
     if (!user) return null;
     const timestamp = now();
     // Legacy links were established by entering an email. Only rebind this verified web account.
-    const other = one("SELECT userId FROM miniapp_accounts WHERE openid=? AND userId<>?", openid, user.id);
-    if (other) return null;
     if (one("SELECT 1 FROM user_settings WHERE userId=? AND key='verifiedMiniapp'", user.id) ||
         one("SELECT 1 FROM miniapp_accounts WHERE openid=? AND userId<>?", openid, user.id)) return null;
     run("DELETE FROM miniapp_accounts WHERE userId=?", user.id);

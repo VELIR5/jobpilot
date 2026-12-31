@@ -272,3 +272,5 @@ button:disabled { cursor: not-allowed; opacity: .58; transform: none; }
   .jp-agenda time { justify-self: start; }
   .jp-agenda-tools { gap: 2px; }
 }
+
+.status.manual_done { color: #244aa8; background: #eef3ff; border-color: #cad8fa; }

@@ -4,6 +4,7 @@
 
 - Move boards between the web and offline editions with a preview and duplicate-safe merge. Browse follow-ups chronologically, export filtered events, and confirm navigation away from unsaved edits.
 - Download original resumes, switch confirmed versions and delete unreferenced attachments. Detect changes made in another window.
+- Mark manual applications complete or reopen them independently of mail receipts. Prepare matching rules once per user request.
 - Keep incomplete or interrupted deliveries for manual review. Verify selections against the current resume, preferences and posting. Tighten merchant checks and distinguish detached orders awaiting review.
 - Reuse exact cited pages, validate feed responses and prevent stale entries from returning on a conditional refresh.
 - Read PDF, DOCX and Chinese plain text with bounded document expansion. Retire the legacy simulated delivery path and verify attachment ownership before dispatch.

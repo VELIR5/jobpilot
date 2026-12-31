@@ -1,7 +1,7 @@
 const { request } = require("../../utils/api");
 const labels = {
   WAITING: "等待发送", PROCESSING: "处理中", SUCCESS: "邮件服务已接收",
-  FAILED: "发送失败", NEEDS_USER: "需要手动处理", CANCELLED: "已取消",
+  SIMULATION: "历史模拟记录", MANUAL_DONE: "已手动申请", FAILED: "发送失败", NEEDS_USER: "需要手动处理", CANCELLED: "已取消",
 };
 
 Page({
@@ -22,7 +22,7 @@ Page({
       const resume = state.resume?.confirmed && state.resume.currentVersionId === state.run?.resumeVersionId
         ? { name: state.resume.fileName, version: state.resume.currentVersionId } : null;
       const tasks = (state.tasks || []).map(({ id, jobTitle, company, status, errorSummary }) => ({
-        id, jobTitle, company, status: labels[status] || status, errorSummary,
+        id, jobTitle, company, status: labels[status] || status, errorSummary: status === "MANUAL_DONE" ? "" : errorSummary,
       }));
       this.setData({ chosen, resume, tasks, page, hasMore: !!state.hasMore, loading: false });
     } catch (error) {

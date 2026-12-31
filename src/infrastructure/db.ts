@@ -100,6 +100,7 @@ ensureColumn("jobs","lastCheckedAt","TEXT");
 ensureColumn("jobs","contentHash","TEXT");
 ensureColumn("application_tasks","recipientEmail","TEXT");
 ensureColumn("application_tasks","reviewedTitle","TEXT");
+ensureColumn("application_tasks","reviewedDigest","TEXT");
 ensureColumn("application_tasks","reviewedCompany","TEXT");
 ensureColumn("application_tasks","messageSubject","TEXT");
 ensureColumn("application_tasks","messageBodyHash","TEXT");
