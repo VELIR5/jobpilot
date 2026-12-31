@@ -25,5 +25,5 @@ const page = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <script>${js}</script><!--\n${notices.join("\n\n").replaceAll("--", "—")}\n--></body></html>`;
 await mkdir("output/release", { recursive: true });
 const path = "output/release/JobPilot-" + version + "-Offline.html";
-await writeFile(path, page);
+await writeFile(path, page.replace(/\r\n?/g, "\n"));
 console.log(path);

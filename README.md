@@ -94,6 +94,10 @@ See [`docs/JOB_CATALOG.md`](docs/JOB_CATALOG.md) for administrator feed
 configuration. End users of the hosted application do not need to configure
 these values.
 
+## Release files
+
+Use a clean Git checkout with support for `git archive --mtime`. After installing the locked dependencies, run `npm run package:release` to build the three downloads and `SHA256SUMS.txt` under `output/release/v<version>/`. Packaging reads the tracked server and WeChat source from the current commit. A downloaded server ZIP runs independently of Git. Use `npm run build:offline` in the extracted directory to recreate just the HTML.
+
 ## Production start
 
 ```powershell

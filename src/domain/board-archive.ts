@@ -26,3 +26,25 @@ export function parseBackup(text: string) {
   if (!parsed.success) throw new Error("文件格式或记录有误，请选择 JobPilot 看板备份，不要使用完整账户导出。");
   return parsed.data;
 }
+
+// Split on record boundaries and measure the exact UTF-8 JSON body sent by api().
+export function backupParts(archive: BoardArchive, limit = ARCHIVE_BYTES): BoardArchive[] {
+  const encoder = new TextEncoder();
+  const overhead = encoder.encode(JSON.stringify({ version: 1, items: [] })).byteLength;
+  const parts: BoardArchive[] = [];
+  let items: BoardArchive["items"] = [];
+  let bytes = overhead;
+  for (const item of archive.items) {
+    const length = encoder.encode(JSON.stringify(item)).byteLength;
+    if (length + overhead > limit) throw new Error("有一条职位记录超过单次导入上限。");
+    if (bytes + length + (items.length ? 1 : 0) > limit) {
+      parts.push({ version: 1, items });
+      items = [];
+      bytes = overhead;
+    }
+    bytes += length + (items.length ? 1 : 0);
+    items.push(item);
+  }
+  if (items.length) parts.push({ version: 1, items });
+  return parts;
+}

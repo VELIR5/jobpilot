@@ -56,7 +56,7 @@ function merge(userId: string, archive: BoardArchive) {
 export const POST = authenticated(async (request, user) => {
   if (request.headers.has("authorization") || request.headers.get("x-jobpilot-action") !== "account")
     return problem("请在网页端导入看板", 403);
-  if (!take("import:" + user.id, 5, 60_000)) return throttled();
+  if (!take("import:" + user.id, 32, 60_000)) return throttled();
   const bytes = await readLimited(request, ARCHIVE_BYTES);
   if (!bytes) return problem("请选择 10 MB 以内的看板备份", 413);
   let data;

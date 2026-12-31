@@ -104,7 +104,7 @@ function Offline() {
   async function restore(upload: File) {
     try {
       setRestoreData(null);
-      if (upload.size > ARCHIVE_BYTES) throw new Error();
+      if (upload.size > ARCHIVE_BYTES) { setNotice("离线版最多恢复 10 MiB。较大的备份请使用网页版分批导入。"); return; }
       const value = parseBackup(await upload.text());
       setRestoreData(value);
       setNotice("");

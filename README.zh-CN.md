@@ -51,6 +51,10 @@ JobPilot 选择如实返回较少结果，而不是用虚构结果补足数量�
 - 启用微信登录交换时需要微信小程序凭据。
 - 邮箱验证码与平台统一代发使用 Resend。必须至少配置一个可用的验证通道才能登录。
 
+## 生成下载包
+
+在装好依赖的干净 Git 工作区执行 `npm run package:release`。该命令使用支持 `git archive --mtime` 的 Git 版本，从当前提交生成服务端源码包、小程序源码包、离线单文件和 `SHA256SUMS.txt`，输出在 `output/release/v<版本号>/`。使用服务端 ZIP 运行项目无需 Git，解压安装依赖后也可以用 `npm run build:offline` 单独生成离线文件。
+
 ## 本地开发
 
 ```powershell

@@ -48,8 +48,8 @@ jobs:
           JOBPILOT_DATA_DIR: ${{ runner.temp }}/jobpilot-ci-data
         run: npm run db:push
 
-      - name: Bundle offline edition
-        run: npm run build:offline
+      - name: Build and inspect release packages
+        run: npm run package:release
 
       - name: Build production application
         env:

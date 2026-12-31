@@ -87,7 +87,7 @@ export function Tracker({ go, search }: { go: Go; search: string }) {
   const visible = (ordered ? calendar : items).filter(v =>
     (filter === "all" || filter === "agenda" || filter === v.stage || (filter === "due" && ready.has(v.id))) &&
     (!keyword || [v.company, v.title, v.notes, v.city, v.nextAction].join(" ").toLowerCase().includes(keyword)));
-  const scheduledVisible = scheduled(visible);
+  const scheduledVisible = visible.filter(item => item.stage !== "closed" && item.dueDate);
   const [limit, setLimit] = useState(60);
   const [expanded, setExpanded] = useState<Partial<Record<Stage, number>>>({});
   useEffect(() => { setLimit(60); setExpanded({}); }, [filter, query]);
