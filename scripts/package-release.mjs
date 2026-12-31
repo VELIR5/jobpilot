@@ -1,3 +1,4 @@
+import { Parser } from "htmlparser2";
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -58,10 +59,24 @@ async function archive(label, target, prefix, required, paths = []) {
 await import("./build-offline.mjs");
 const offline = await readFile(path.join("output", "release", base + "-Offline.html"));
 const html = offline.toString("utf8");
-const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-assert.ok(script && html.includes("connect-src 'none'") && html.includes("<title>JobPilot " + version));
-assert.ok(html.includes("script-src 'sha256-" + createHash("sha256").update(script).digest("base64") + "'"));
-assert.doesNotMatch(html, /<script[^>]+src\s*=|<link[^>]+href\s*=/i);
+let policy = "", script = "", scripts = 0, inScript = false;
+const parser = new Parser({
+  onopentag(tag, attrs) {
+    if (tag === "meta" && attrs["http-equiv"]?.toLowerCase() === "content-security-policy") policy = attrs.content;
+    if (tag === "script") {
+      assert.ok(!Object.hasOwn(attrs, "src"), "External scripts cannot be included in an offline release");
+      scripts++;
+      inScript = true;
+    }
+    if (tag === "link") assert.ok(!Object.hasOwn(attrs, "href"));
+  },
+  ontext(text) { if (inScript) script += text; },
+  onclosetag(tag) { if (tag === "script") inScript = false; },
+});
+parser.end(html);
+assert.equal(scripts, 1);
+assert.ok(script && policy.includes("connect-src 'none'") && html.includes("<title>JobPilot " + version));
+assert.ok(policy.includes("script-src 'sha256-" + createHash("sha256").update(script).digest("base64") + "'"));
 await store(base + "-Offline.html", offline);
 await archive("Server", head, base, [...source.filter(s => /\.[^.]+$/.test(s) || ["Dockerfile", "LICENSE"].includes(s)),
   "src/app/api/health/route.ts", "scripts/preflight.mjs", "prisma/seed.ts", "offline/main.tsx"], source);
