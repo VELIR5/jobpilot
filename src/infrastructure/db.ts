@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS file_cleanup(id TEXT PRIMARY KEY, createdAt TEXT NOT 
 const jobColumns = db.prepare("PRAGMA table_info(jobs)").all() as Array<{name:string}>;
 if (!jobColumns.some((column) => column.name === "applicationEmail")) db.exec("ALTER TABLE jobs ADD COLUMN applicationEmail TEXT");
 function ensureColumn(table:string,column:string,definition:string){const columns=db.prepare(`PRAGMA table_info(${table})`).all() as Array<{name:string}>;if(!columns.some(item=>item.name===column))db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)}
+ensureColumn("opportunities","importKey","TEXT");
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_opportunity_import ON opportunities(userId,importKey) WHERE importKey IS NOT NULL");
 ensureColumn("resumes","userId","TEXT");
 ensureColumn("preferences","userId","TEXT");
 ensureColumn("match_runs","userId","TEXT");
@@ -90,6 +92,7 @@ ensureColumn("jobs","catalogState","TEXT");
 ensureColumn("jobs","catalogSourceKey","TEXT");
 ensureColumn("jobs","catalogExternalId","TEXT");
 ensureColumn("jobs","publishedAt","TEXT");
+ensureColumn("jobs","postedOrUpdatedAt","TEXT");
 ensureColumn("jobs","expiresAt","TEXT");
 ensureColumn("jobs","firstSeenAt","TEXT");
 ensureColumn("jobs","lastSeenAt","TEXT");
@@ -147,9 +150,13 @@ CREATE INDEX IF NOT EXISTS idx_preferences_user_updated ON preferences(userId,up
 CREATE INDEX IF NOT EXISTS idx_history_status_created ON application_history(status,createdAt);
 CREATE INDEX IF NOT EXISTS idx_history_task_created ON application_history(taskId,createdAt);
 CREATE INDEX IF NOT EXISTS idx_match_runs_user_created ON match_runs(userId,createdAt DESC);
+CREATE INDEX IF NOT EXISTS idx_match_job ON match_results(jobId);
+CREATE INDEX IF NOT EXISTS idx_task_job ON application_tasks(jobId);
 CREATE INDEX IF NOT EXISTS idx_match_results_run_score ON match_results(runId,score DESC);
+CREATE INDEX IF NOT EXISTS idx_task_processing_time ON application_tasks(processingStartedAt) WHERE status='PROCESSING';
 CREATE INDEX IF NOT EXISTS idx_application_tasks_user_updated ON application_tasks(userId,updatedAt DESC);
 CREATE INDEX IF NOT EXISTS idx_application_tasks_user_key ON application_tasks(userId,idempotencyKey);
+CREATE INDEX IF NOT EXISTS idx_jobs_source ON jobs(sourceId);
 CREATE INDEX IF NOT EXISTS idx_jobs_fingerprint ON jobs(jobFingerprint);
 CREATE INDEX IF NOT EXISTS idx_jobs_catalog_freshness ON jobs(catalogState,lastSeenAt DESC);
 CREATE INDEX IF NOT EXISTS idx_jobs_catalog_identity ON jobs(catalogSourceKey,catalogExternalId);
@@ -163,7 +170,7 @@ if (legacyOwnerEmail && inviteHash && !one("SELECT 1 FROM settings WHERE key='le
   const existing = one<{ id: string }>("SELECT id FROM users WHERE email=?", ownerEmail);
   const ownerId = existing?.id || crypto.randomUUID();
   const stamp = new Date().toISOString();
-  if (!existing) run("INSERT INTO users VALUES(?,?,?,?,?,?)", ownerId, ownerEmail, inviteHash, "legacy-sha256", "owner", stamp);
+  if (!existing) run("INSERT INTO users VALUES(?,?,?,?,?,?)", ownerId, ownerEmail, "", "disabled", "owner", stamp);
   for (const table of ["resumes", "preferences", "match_runs", "application_tasks"])
     run("UPDATE " + table + " SET userId=? WHERE userId IS NULL", ownerId);
   for (const key of ["smtpHost", "smtpPort", "smtpUser", "smtpFrom"]) {

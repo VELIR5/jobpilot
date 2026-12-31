@@ -29,13 +29,26 @@ export function uploadRoot() {
   return path.resolve(/* turbopackIgnore: true */ process.env.JOBPILOT_UPLOAD_DIR || path.join(process.cwd(), "data", "uploads"));
 }
 
+export function ownedAttachment(file: { id: string; filePath: string }) {
+  if (!/^[a-f0-9-]{36}$/i.test(file.id) || !file.filePath) return null;
+  const expected = path.join(/* turbopackIgnore: true */ uploadRoot(), file.id);
+  return path.resolve(/* turbopackIgnore: true */ file.filePath) === expected ? expected : null;
+}
+
 export async function drainCleanup() {
   for (const file of all<{ id: string }>("SELECT id FROM file_cleanup ORDER BY createdAt LIMIT 100")) {
-    if (!/^[a-f0-9-]{36}$/i.test(file.id)) continue;
+    if (!/^[a-f0-9-]{36}$/i.test(file.id)) {
+      run("UPDATE file_cleanup SET createdAt=? WHERE id=?", now(), file.id);
+      continue;
+    }
     try {
       await unlink(path.join(/* turbopackIgnore: true */ uploadRoot(), file.id));
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") continue;
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+        // Rotate locked files to the back so one failed batch cannot block later removals.
+        run("UPDATE file_cleanup SET createdAt=? WHERE id=?", now(), file.id);
+        continue;
+      }
     }
     run("DELETE FROM file_cleanup WHERE id=?", file.id);
   }
@@ -49,7 +62,7 @@ export function removeAccount(user: Account) {
       return "还有待确认的支付订单，请在支付结果确认或一小时后重试。";
     const files = all<{ id: string; filePath: string }>("SELECT id,filePath FROM resumes WHERE userId=?", user.id);
     for (const file of files) {
-      if (!/^[a-f0-9-]{36}$/i.test(file.id) || path.resolve(/* turbopackIgnore: true */ file.filePath) !== path.join(/* turbopackIgnore: true */ uploadRoot(), file.id))
+      if (!ownedAttachment(file))
         return "存在旧版存储位置的简历，请联系运营方核对后处理。";
     }
     for (const file of files) run("INSERT OR IGNORE INTO file_cleanup VALUES(?,?)", file.id, now());

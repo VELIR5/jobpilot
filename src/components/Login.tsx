@@ -22,7 +22,7 @@ export function Login({ emailReady, googleReady, support, delivery }: { delivery
   }, [wait]);
 
   async function submit(verify: boolean) {
-    if (busy || !consent) return;
+    if (busy || !consent || (!verify && wait > 0)) return;
     setBusy(true);
     setError("");
     try {
@@ -31,7 +31,9 @@ export function Login({ emailReady, googleReady, support, delivery }: { delivery
       const result = await response.json();
       if (!response.ok || !result.ok) {
         setError(result.error || "暂时无法登录，请稍后重试");
-        if (response.status === 429) setWait(60);
+        const seconds = Number(response.headers.get("retry-after"));
+        if (Number.isInteger(seconds) && seconds > 0) setWait(Math.min(seconds, 3600));
+        else if (response.status === 429) setWait(60);
       } else if (verify) finishLogin();
       else { setSent(true); setCode(""); setWait(60); }
     } catch { setError("网络连接失败，请检查网络后重试。"); }

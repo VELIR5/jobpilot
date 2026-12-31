@@ -5,7 +5,7 @@ Page({
   async load() {
     this.setData({ loading: true, error: "" });
     try {
-      const state = await request("/api/state?matchLimit=30");
+      const state = await request("/api/state?view=matches&matchLimit=30");
       this.setData({ state: { run: state.run, catalog: state.catalog }, loading: false });
     } catch (error) { this.setData({ error: error.message, loading: false }); }
   },

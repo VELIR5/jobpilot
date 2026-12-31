@@ -1,22 +1,16 @@
+declare const __JOBPILOT_VERSION__: string;
 import { createRoot } from "react-dom/client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { z } from "zod";
+import { ARCHIVE_BYTES, boardArchive as archive, parseBackup, type BoardArchive as Archive } from "@/domain/board-archive";
+import { allowNavigation } from "@/components/edit-guard";
 import { Brand } from "@/components/Brand";
 import { Tracker, OpportunityEditor } from "@/components/Tracker";
 import { LocalDemo } from "@/components/LocalDemo";
 import { DataClient, download } from "@/components/resource";
 import { entry } from "@/domain/entry";
-import { STAGES } from "@/domain/opportunities";
 import { prepareBrief } from "@/domain/insights";
 
 const KEY = "jobpilot.offline.board.v1";
-const record = entry.extend({
-  id: z.string().uuid(), revision: z.number().int().positive(),
-  createdAt: z.iso.datetime(), updatedAt: z.iso.datetime(), jobId: z.null(),
-  events: z.array(z.object({ stage: z.enum(STAGES), createdAt: z.iso.datetime() })).max(5000),
-});
-const archive = z.object({ version: z.literal(1), items: z.array(record).max(3000) });
-type Archive = z.infer<typeof archive>;
 let temporary = false;
 let memory: Archive = { version: 1, items: [] };
 
@@ -78,7 +72,7 @@ function adapter(summary: React.RefObject<string>) {
     }
     const validated = archive.safeParse({ version: 1, items });
     if (!validated.success) throw new Error("看板容量或内容超过限制，请先导出备份。");
-    if (new Blob([JSON.stringify(validated.data)]).size > 10 * 1024 * 1024) throw new Error("备份将超过 10MB，请先整理旧记录。");
+    if (new Blob([JSON.stringify(validated.data)]).size > ARCHIVE_BYTES) throw new Error("备份将超过 10MB，请先整理旧记录。");
     persist(validated.data);
     return { ok: true } as T;
   };
@@ -86,6 +80,7 @@ function adapter(summary: React.RefObject<string>) {
 
 function Offline() {
   const [path, setPath] = useState(location.hash.slice(1) || "/tracker");
+  const [restoreData, setRestoreData] = useState<Archive | null>(null);
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
   const [summary, setSummary] = useState("");
@@ -97,20 +92,39 @@ function Offline() {
   const editing = /^\/tracker\/(?:new|[\da-f-]{36})(?:\?|$)/.test(path);
   const go = (next: string) => { location.hash = next; };
   useEffect(() => {
-    const navigate = () => { setPath(location.hash.slice(1) || "/tracker"); setNotice(""); scrollTo(0,0); };
+    const navigate = () => {
+      if (!allowNavigation()) { history.replaceState(null, "", "#" + path); return; }
+      setRestoreData(null); setPath(location.hash.slice(1) || "/tracker"); setNotice(""); scrollTo(0,0);
+    };
     const update = () => { if (!editing) setRevision(v => v + 1); };
     addEventListener("hashchange", navigate);
     addEventListener("storage", update);
     return () => { removeEventListener("hashchange", navigate); removeEventListener("storage", update); };
-  }, [editing]);
+  }, [editing, path]);
   async function restore(upload: File) {
     try {
-      if (upload.size > 10 * 1024 * 1024) throw new Error();
-      const value = archive.parse(JSON.parse(await upload.text()));
-      if (new Set(value.items.map(v => v.id)).size !== value.items.length) throw new Error();
-      if (!confirm("将用备份中的 " + value.items.length + " 条记录替换本地看板。请先导出当前记录。继续吗？")) return;
-      persist(value); setRevision(v => v + 1); setNotice("备份已恢复。");
-    } catch { setNotice("无法恢复，请确认是本离线版的有效备份，且浏览器有足够空间。"); }
+      setRestoreData(null);
+      if (upload.size > ARCHIVE_BYTES) throw new Error();
+      const value = parseBackup(await upload.text());
+      setRestoreData(value);
+      setNotice("");
+    } catch { setNotice("无法恢复，请使用网页版或离线版的有效看板备份，并确认有足够空间。"); }
+  }
+  function applyBackup(replace: boolean) {
+    if (!restoreData) return;
+    try {
+      const previous = replace ? [] : read().items;
+      const known = new Set(previous.map(item => item.id));
+      const incoming = restoreData.items.filter(item => !known.has(item.id));
+      const merged = archive.parse({ version: 1, items: [...incoming, ...previous] });
+      if (new Blob([JSON.stringify(merged)]).size > ARCHIVE_BYTES) throw new Error();
+      if (replace && !confirm("确认覆盖当前看板？此操作无法撤销，请先导出备份。")) return;
+      persist(merged);
+      setRevision(v => v + 1);
+      setNotice(replace ? "已从备份恢复 " + incoming.length + " 条记录。" :
+        "已添加 " + incoming.length + " 条，跳过 " + (restoreData.items.length - incoming.length) + " 条已有记录。");
+      setRestoreData(null);
+    } catch { setNotice("当前内容无法合并或空间不足，原看板未修改。"); }
   }
   return <DataClient.Provider value={client}><div className="jp-offline">
     <header className="jp-app-head"><Brand href="#/tracker"/><div>
@@ -130,7 +144,7 @@ function Offline() {
     </> : <>
       <Tracker key={path + revision} go={go} search={path.includes("?") ? path.slice(path.indexOf("?")) : ""}/>
       <footer className="jp-footer">
-        <span>JobPilot 0.2.1 · 离线版</span>
+        <span>JobPilot {__JOBPILOT_VERSION__} · 离线版</span>
         <button onClick={() => {
           const value = temporary ? JSON.stringify(memory) : localStorage.getItem(KEY) || JSON.stringify(memory);
           download("JobPilot-backup.json", value, "application/json;charset=utf-8");
@@ -142,9 +156,18 @@ function Offline() {
         <button className="jp-danger" onClick={() => {
           if (!confirm("永久清空这个浏览器里的离线看板和经历？请先导出备份。")) return;
           if (!temporary) localStorage.removeItem(KEY);
+          setRestoreData(null);
           memory = { version: 1, items: [] }; setSummary(""); setDraft(""); setRevision(v => v + 1); setNotice("已清空离线看板。");
         }}>清空数据</button>
       </footer>
+      {restoreData && <div className="jp-box" role="group" aria-label="选择恢复方式">
+        <p>备份含 {restoreData.items.length} 条记录。合并时保留本地笔记和已有阶段，跳过重复编号。</p>
+        <div className="jp-actions">
+          <button className="jp-btn" onClick={() => applyBackup(false)}>合并新记录</button>
+          <button className="jp-danger" onClick={() => applyBackup(true)}>覆盖当前看板</button>
+          <button onClick={() => setRestoreData(null)}>取消</button>
+        </div>
+      </div>}
       {notice && <p role="status">{notice}</p>}
     </>}
   </div></DataClient.Provider>;

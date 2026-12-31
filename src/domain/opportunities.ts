@@ -19,8 +19,17 @@ export function reminders<T extends Pick<Opportunity, "stage" | "dueDate">>(item
     .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!));
 }
 
-export function calendarEntry(item: Opportunity) {
-  if (!item.dueDate) return "";
+type CalendarItem = Pick<Opportunity, "id" | "company" | "title" | "stage" | "dueDate" | "revision" | "nextAction">;
+
+export function scheduled<T extends Pick<Opportunity, "stage" | "dueDate">>(items: T[]) {
+  return items.filter(v => v.stage !== "closed" && v.dueDate).sort((a,b) => a.dueDate!.localeCompare(b.dueDate!));
+}
+
+export function calendarEntry(item: CalendarItem) { return boardCalendar([item]); }
+
+export function boardCalendar(items: CalendarItem[]) {
+  const agenda = scheduled(items);
+  if (!agenda.length) return "";
   const escape = (s: string) => s.replace(/\\/g, "\\\\").replace(/[;,]/g, "\\$&").replace(/[\r\n]+/g, "\\n");
   // iCalendar content lines must not split multibyte characters.
   function fold(s: string) {
@@ -34,12 +43,15 @@ export function calendarEntry(item: Opportunity) {
     }
     return line;
   }
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   return [
-    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//JobPilot//Follow-up//ZH", "BEGIN:VEVENT",
-    "UID:" + item.id + "@jobpilot", "SEQUENCE:" + item.revision,
-    "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""),
-    "DTSTART;VALUE=DATE:" + item.dueDate.replaceAll("-", ""),
-    "SUMMARY:" + escape((item.nextAction || "求职跟进") + " · " + item.company + " · " + item.title),
-    "END:VEVENT", "END:VCALENDAR", "",
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//JobPilot//Follow-up//ZH",
+    ...agenda.flatMap(item => [
+      "BEGIN:VEVENT", "UID:" + item.id + "@jobpilot", "SEQUENCE:" + item.revision,
+      "DTSTAMP:" + stamp, "DTSTART;VALUE=DATE:" + item.dueDate!.replaceAll("-", ""),
+      "SUMMARY:" + escape((item.nextAction || "求职跟进") + " · " + item.company + " · " + item.title),
+      "END:VEVENT",
+    ]),
+    "END:VCALENDAR", "",
   ].map(fold).join("\r\n");
 }

@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
   set("termsAccepted", "v1");
 
   const res = NextResponse.redirect(`${base}/`);
-  const cookie = sessionCookie(userId);
+  const cookie = sessionCookie(userId, request.cookies.get("jobpilot_session")?.value);
   res.cookies.set(cookie.name, cookie.value, cookie.options);
   res.cookies.delete("g_oauth_state");
   return res;

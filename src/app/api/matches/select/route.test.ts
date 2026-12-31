@@ -25,7 +25,7 @@ beforeEach(() => {
   mocks.one.mockImplementation((sql: string) =>
     sql.includes("SELECT r.runId") ? { runId: "run-1" } : { count: 5 },
   );
-  mocks.all.mockImplementation((_sql: string, _runId: string, ...ids: string[]) =>
+  mocks.all.mockImplementation((_sql: string, _runId: string, _cutoff: string, _now: string, ...ids: string[]) =>
     ids.map((id) => ({ id })),
   );
   mocks.run.mockReturnValue({ changes: 5 });

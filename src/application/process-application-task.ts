@@ -42,6 +42,7 @@ function isEmail(value: string) {
 function finishTask(
   userId: string,
   taskId: string,
+  claim: string,
   status: "SUCCESS" | "FAILED",
   summary?: string,
   code?: string,
@@ -49,9 +50,9 @@ function finishTask(
 ) {
   const reason = status === "SUCCESS" ? "邮件服务已接收投递请求" : safeSummary(summary, "投递失败");
   const submittedAt = status === "SUCCESS" ? now() : null;
-  transaction(() => {
-    run(
-      "UPDATE application_tasks SET status=?,errorCode=?,errorSummary=?,providerReference=COALESCE(?,providerReference),submittedAt=COALESCE(?,submittedAt),processingStartedAt=NULL,updatedAt=? WHERE id=? AND userId=? AND status='PROCESSING'",
+  const finished = transaction(() => {
+    const result = run(
+      "UPDATE application_tasks SET status=?,errorCode=?,errorSummary=?,providerReference=COALESCE(?,providerReference),submittedAt=COALESCE(?,submittedAt),processingStartedAt=NULL,updatedAt=? WHERE id=? AND userId=? AND status='PROCESSING' AND processingStartedAt=?",
       status,
       status === "FAILED" ? code || "SEND_FAILED" : null,
       status === "FAILED" ? reason : null,
@@ -60,9 +61,14 @@ function finishTask(
       now(),
       taskId,
       userId,
+      claim,
     );
+    if (!result.changes) return false;
     addHistory(taskId, status, reason);
+    return true;
   });
+  if (!finished) return { ok: false, status: "NEEDS_USER", httpStatus: 409,
+    error: "任务已变化，发送状态未知，请核对记录" } satisfies ProcessApplicationResult;
   return { ok: status === "SUCCESS", status, error: status === "FAILED" ? reason : undefined } satisfies ProcessApplicationResult;
 }
 
@@ -88,18 +94,18 @@ export async function processApplicationTask(user: User, taskId: string): Promis
     );
     if (Number(result.changes) !== 1) return false;
     addHistory(taskId, "PROCESSING", "投递任务已认领");
-    return true;
+    return startedAt;
   });
 
-  if (claimed === "limited")
-    return { ok: false, status: "WAITING", error: "已达到过去 24 小时的发送额度，任务已保留", httpStatus: 429 };
-  if (!claimed) {
+  if (!claimed || claimed === "limited") {
     const current = one<{ status: TaskStatus; errorSummary?: string }>(
       "SELECT status,errorSummary FROM application_tasks WHERE id=? AND userId=?",
       taskId,
       user.id,
     );
     if (!current) return { ok: false, status: "FAILED", error: "任务不存在", httpStatus: 404 };
+    if (current.status === "WAITING" && claimed === "limited")
+      return { ok: false, status: "WAITING", error: "已达到过去 24 小时的发送额度，任务已保留", httpStatus: 429 };
     if (current.status === "SUCCESS") return { ok: true, status: "SUCCESS", alreadyHandled: true };
     return {
       ok: false,
@@ -110,6 +116,7 @@ export async function processApplicationTask(user: User, taskId: string): Promis
     };
   }
 
+  let dispatchStarted = false;
   try {
     const task = one<any>("SELECT * FROM application_tasks WHERE id=? AND userId=?", taskId, user.id);
     const job = task
@@ -127,7 +134,7 @@ export async function processApplicationTask(user: User, taskId: string): Promis
       : null;
 
     if (!task || !job || !resume?.filePath || !resume?.fileName)
-      return finishTask(user.id, taskId, "FAILED", "任务关联的岗位或简历版本已不可用", "TASK_DATA_MISSING");
+      return finishTask(user.id, taskId, claimed, "FAILED", "任务关联的岗位或简历版本已不可用", "TASK_DATA_MISSING");
     const manualRecipient = String(task.manualRecipientEmail || "").trim().toLowerCase();
     const userConfirmedRecipient = isEmail(manualRecipient);
     if (!userConfirmedRecipient && job.sourceType === "catalog_feed") {
@@ -135,12 +142,12 @@ export async function processApplicationTask(user: User, taskId: string): Promis
       if (!services().catalog || (job.catalogSourceKey?.startsWith("catalog-web-") && !allowedMailHost(job.sourceUrl)) || job.hidden || !job.sourceEnabled || job.catalogState !== "active" || !job.lastSeenAt ||
           job.lastSeenAt < freshnessCutoff(at, catalogSettings().staleAfterHours) ||
           (job.expiresAt && job.expiresAt <= at.toISOString()))
-        return finishTask(user.id, taskId, "FAILED", "岗位已过期或来源已停用，已停止发送", "JOB_UNAVAILABLE");
+        return finishTask(user.id, taskId, claimed, "FAILED", "岗位已过期或来源已停用，已停止发送", "JOB_UNAVAILABLE");
       if (!task.recipientEmail || task.recipientEmail !== job.applicationEmail)
-        return finishTask(user.id, taskId, "FAILED", "收件邮箱已变化或缺少确认记录，请重新核对", "RECIPIENT_CHANGED");
+        return finishTask(user.id, taskId, claimed, "FAILED", "收件邮箱已变化或缺少确认记录，请重新核对", "RECIPIENT_CHANGED");
     }
     if (!userConfirmedRecipient && !job.sourceVerified)
-      return finishTask(user.id, taskId, "FAILED", "职位来源尚未核验，已停止自动投递", "SOURCE_NOT_VERIFIED");
+      return finishTask(user.id, taskId, claimed, "FAILED", "职位来源尚未核验，已停止自动投递", "SOURCE_NOT_VERIFIED");
 
     let response: { ok: boolean; reference?: string; error?: string };
     if (job.applicationType === "mock" && !userConfirmedRecipient) {
@@ -148,21 +155,21 @@ export async function processApplicationTask(user: User, taskId: string): Promis
     } else if (userConfirmedRecipient || (job.applicationType === "verified_email" && job.applicationEmail)) {
       const recipient = userConfirmedRecipient ? manualRecipient : String(job.applicationEmail).trim().toLowerCase();
       if (!isEmail(recipient))
-        return finishTask(user.id, taskId, "FAILED", "收件邮箱格式无效，请重新核对", "RECIPIENT_CHANGED");
+        return finishTask(user.id, taskId, claimed, "FAILED", "收件邮箱格式无效，请重新核对", "RECIPIENT_CHANGED");
       const sender = getEmailSender(user);
       if (!sender.config)
-        return finishTask(user.id, taskId, "FAILED", sender.error || "真实邮件渠道暂不可用", "CHANNEL_UNAVAILABLE");
+        return finishTask(user.id, taskId, claimed, "FAILED", sender.error || "真实邮件渠道暂不可用", "CHANNEL_UNAVAILABLE");
 
       let candidate: any = {};
       try {
         candidate = JSON.parse(resume.parsedJson);
         if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) throw new Error("Invalid data");
       } catch {
-        return finishTask(user.id, taskId, "FAILED", "简历版本异常，请重新确认", "TASK_DATA_MISSING");
+        return finishTask(user.id, taskId, claimed, "FAILED", "简历版本异常，请重新确认", "TASK_DATA_MISSING");
       }
       if (!userConfirmedRecipient && job.sourceType === "catalog_feed" &&
           (task.reviewedTitle !== job.title || task.reviewedCompany !== job.company))
-        return finishTask(user.id, taskId, "FAILED", "公司或岗位已变化，请重新核对", "JOB_UNAVAILABLE");
+        return finishTask(user.id, taskId, claimed, "FAILED", "公司或岗位已变化，请重新核对", "JOB_UNAVAILABLE");
       const mail = buildApplicationEmail(candidate, { title: job.title, company: job.company });
       const sourceEvidence =
         task.sourceEvidenceJson ||
@@ -172,9 +179,9 @@ export async function processApplicationTask(user: User, taskId: string): Promis
           recordedAt: now(),
           publicSourceVerified: !!job.sourceVerified,
         });
-      transaction(() => {
-        run(
-          "UPDATE application_tasks SET recipientEmail=?,messageSubject=?,messageBodyHash=?,sourceEvidenceJson=?,updatedAt=? WHERE id=? AND userId=? AND status='PROCESSING'",
+      const recorded = transaction(() => {
+        return run(
+          "UPDATE application_tasks SET recipientEmail=?,messageSubject=?,messageBodyHash=?,sourceEvidenceJson=?,updatedAt=? WHERE id=? AND userId=? AND status='PROCESSING' AND processingStartedAt=?",
           recipient,
           mail.subject,
           createHash("sha256").update(mail.text).digest("hex"),
@@ -182,9 +189,13 @@ export async function processApplicationTask(user: User, taskId: string): Promis
           now(),
           taskId,
           user.id,
+          claimed,
         );
       });
-      response = await makeAdapter(sender.config).send({
+      if (!recorded.changes) return { ok: false, status: "NEEDS_USER", error: "任务已变化，请刷新记录", httpStatus: 409 };
+      const adapter = makeAdapter(sender.config);
+      dispatchStarted = true;
+      response = await adapter.send({
         to: recipient,
         subject: mail.subject,
         text: mail.text,
@@ -196,13 +207,14 @@ export async function processApplicationTask(user: User, taskId: string): Promis
         idempotencyKey: task.id,
       });
     } else {
-      return finishTask(user.id, taskId, "FAILED", "该岗位没有可直接投递的公开招聘邮箱", "CHANNEL_NOT_AUTOMATIC");
+      return finishTask(user.id, taskId, claimed, "FAILED", "该岗位没有可直接投递的公开招聘邮箱", "CHANNEL_NOT_AUTOMATIC");
     }
 
-    if (response.ok) return finishTask(user.id, taskId, "SUCCESS", undefined, undefined, { reference: response.reference });
+    if (response.ok) return finishTask(user.id, taskId, claimed, "SUCCESS", undefined, undefined, { reference: response.reference });
     const summary = safeSummary(response.error, "投递失败");
-    return finishTask(user.id, taskId, "FAILED", summary, errorCode(summary));
+    return finishTask(user.id, taskId, claimed, "FAILED", summary, errorCode(summary));
   } catch {
-    return finishTask(user.id, taskId, "FAILED", "投递处理异常，请稍后重试", "TASK_PROCESSING_ERROR");
+    if (dispatchStarted) return finishTask(user.id, taskId, claimed, "FAILED", "发送状态未知，请核对发件记录后再决定是否重试", "DELIVERY_UNKNOWN");
+    return finishTask(user.id, taskId, claimed, "FAILED", "投递处理异常，请稍后重试", "TASK_PROCESSING_ERROR");
   }
 }

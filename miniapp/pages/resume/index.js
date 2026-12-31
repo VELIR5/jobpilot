@@ -1,4 +1,4 @@
-const { request } = require("../../utils/api");
+const { request, expireSession } = require("../../utils/api");
 const labels = {
   name: "姓名", email: "邮箱", phone: "手机", city: "所在城市", school: "学校", education: "学历",
   major: "专业", graduationYear: "毕业年份", skills: "技能（逗号分隔）", summary: "经历摘要",
@@ -8,7 +8,7 @@ Page({
   async onLoad() {
     this.setData({ busy: true });
     try {
-      const { resume, services } = await request("/api/state");
+      const { resume, services } = await request("/api/state?view=resume");
       this.setData({ catalog: !!services?.catalog });
       if (resume && !resume.confirmed) this.review(resume);
       else if (resume) this.setData({ success: "当前简历已确认", fileName: resume.fileName });
@@ -20,7 +20,7 @@ Page({
     const fields = Object.keys(labels).map(key => ({
       key, label: labels[key], value: Array.isArray(parsed[key]) ? parsed[key].join("，") : String(parsed[key] || ""),
     }));
-    this.setData({ fields, resumeId: resume.id, fileName: resume.fileName || "", error: "", success: "" });
+    this.setData({ fields, resumeId: resume.id, versionId: resume.versions[0].id, fileName: resume.fileName || "", error: "", success: "" });
   },
   edit(event) {
     this.setData({ ["fields[" + event.currentTarget.dataset.index + "].value"]: event.detail.value });
@@ -35,7 +35,7 @@ Page({
     else delete parsed.graduationYear;
     this.setData({ busy: true, error: "" });
     try {
-      await request("/api/resume/confirm", { method: "POST", data: { resumeId: this.data.resumeId, parsed } });
+      await request("/api/resume/confirm", { method: "POST", data: { resumeId: this.data.resumeId, versionId: this.data.versionId, parsed } });
       this.setData({ fields: [], resumeId: "", success: "简历已确认。" });
     } catch (error) { this.setData({ error: error.message }); }
     finally { this.setData({ busy: false }); }
@@ -55,7 +55,8 @@ Page({
           formData: { originalName: file.name },
           header: { Authorization: "Bearer " + sessionToken },
           success: (response) => {
-            if (response.statusCode === 401) return wx.reLaunch({ url: "/pages/login/index" });
+            if (sessionToken !== getApp().globalData.sessionToken) return;
+            if (response.statusCode === 401) return expireSession(sessionToken);
             try {
               const payload = JSON.parse(response.data);
               if (response.statusCode !== 200) return this.setData({ error: payload.error || "简历上传失败" });

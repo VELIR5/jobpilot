@@ -2,6 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  experimental: { proxyClientMaxBodySize: "11mb" },
   serverExternalPackages: ["alipay-sdk", "google-auth-library"],
   async headers() {
     return [{

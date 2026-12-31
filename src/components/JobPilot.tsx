@@ -1,5 +1,8 @@
 "use client";
+import { allowNavigation } from "./edit-guard";
 import { Dashboard, OpportunityEditor, SaveToBoard, Tracker } from "./Tracker";
+import { listingLink } from "@/domain/links";
+import { ResumeLibrary } from "./ResumeLibrary";
 import { Report } from "./Report";
 import { Operations } from "./Operations";
 import { AccountTools, Billing } from "./Account";
@@ -131,12 +134,19 @@ export default function JobPilot() {
     [path, setPath] = useState("/"),
     [routeSearch, setRouteSearch] = useState(""),
     [startMatchSearch, setStartMatchSearch] = useState(false);
+  const previousUrl = useRef("/");
+  previousUrl.current = path + routeSearch;
   const loadSequence = useRef(0);
-  const load = async (showSpinner = false) => {
+  const needsFullState = (target: string) => target !== "/" && target !== "/tracker" && !target.startsWith("/tracker/");
+  const load = async (showSpinner = false, target = location.pathname) => {
     const sequence = ++loadSequence.current;
     try {
       if (showSpinner) setLoading(true);
-      const data = await request("/api/state?matchLimit=30");
+      const data = await request(needsFullState(target) ? "/api/state?matchLimit=30" : "/api/state?view=overview");
+      if (data.overview && needsFullState(location.pathname)) {
+        if (sequence === loadSequence.current) void load(true);
+        return;
+      }
       if (sequence !== loadSequence.current) return;
       setState(data);
       setError("");
@@ -152,16 +162,23 @@ export default function JobPilot() {
     setRouteSearch(location.search);
     void load(true);
     const onBack = () => {
+      if (!allowNavigation()) {
+        history.pushState(null, "", previousUrl.current);
+        return;
+      }
       setPath(location.pathname);
       setRouteSearch(location.search);
+      if (needsFullState(location.pathname)) void load(true);
     };
     addEventListener("popstate", onBack);
     return () => removeEventListener("popstate", onBack);
   }, []);
   const go = (href: string) => {
+    if (!allowNavigation()) return;
     const target = new URL(href, location.origin);
     if (`${target.pathname}${target.search}` !== `${location.pathname}${location.search}`)
       history.pushState(null, "", `${target.pathname}${target.search}`);
+    if (state?.overview && needsFullState(target.pathname)) void load(true, target.pathname);
     setPath(target.pathname);
     setRouteSearch(target.search);
     scrollTo({ top: 0, behavior: "instant" });
@@ -241,7 +258,7 @@ export default function JobPilot() {
   else if (currentPath === "/applications")
     view = <Applications state={state} reload={reload} go={go} />;
   else if (currentPath === "/profile")
-    view = <ConnectionSettings state={state} go={go} />;
+    view = <ConnectionSettings state={state} go={go} reload={reload} />;
   else view = <Dashboard state={state} go={go} />;
   return (
     <div className={onboarding ? "app onboarding" : "app"}>
@@ -251,7 +268,7 @@ export default function JobPilot() {
       </div></header>
       {onboarding && <Progress path={currentPath} catalog={state.services.catalog} />}
       <main>{view}</main>
-      {!onboarding && <Nav path={currentPath} go={go} catalog={state.services?.catalog} delivery={state.services?.delivery || state.tasks.length > 0} />}
+      {!onboarding && <Nav path={currentPath} go={go} catalog={state.services?.catalog} delivery={state.services?.delivery || (state.taskCount ?? state.tasks.length) > 0} />}
     </div>
   );
 }
@@ -309,7 +326,7 @@ function ResumeConfirm({ state, go, reload }: { state: State; go: any; reload: a
             await request("/api/resume/confirm", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ resumeId: state.resume.id, parsed: obj }),
+              body: JSON.stringify({ resumeId: state.resume.id, versionId: v.id, parsed: obj }),
             });
             await reload();
             go(state.services?.catalog ? "/onboarding/preferences" : "/tracker");
@@ -794,10 +811,10 @@ function MatchDetail({ state, id, go, backHref, reload }: { state: State; id: st
         )}
         {sourceEvidence?.excerpt && <p className="evidence source-excerpt">页面证据摘录：{sourceEvidence.excerpt}</p>}
         {!sourceVerified && sourceEvidence?.reason && <p className="muted">核验说明：{sourceEvidence.reason}</p>}
-        {r.job.applicationUrl.includes("example.com") ? (
-          <p className="muted">演示职位：官方入口为占位链接，接入实时职位源后会显示真实企业入口。</p>
+        {!listingLink(r.job.applicationUrl) ? (
+          <p className="muted">申请链接不可用，请核对原始招聘信息。</p>
         ) : (
-          <a href={r.job.applicationUrl} target="_blank" rel="noreferrer">
+          <a href={listingLink(r.job.applicationUrl) ?? undefined} target="_blank" rel="noreferrer">
             查看官方申请入口 <ExternalLink />
           </a>
         )}
@@ -852,7 +869,7 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
         const processed = await request("/api/applications/process", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: taskIds[index] }),
+          body: JSON.stringify({ id: taskIds[index], confirmed: true }),
         });
         if (!processed.ok) throw new Error(processed.error || "投递未完成，请查看记录");
       }
@@ -889,7 +906,7 @@ function ConfirmApplications({ state, go, reload }: { state: State; go: any; rel
           <div>
             <b>{r.job.title}</b>
             <p>
-              {r.job.company} ·{" "}
+              {r.job.company} · {r.job.city} ·{" "}
               {r.job.applicationType === "verified_email" && r.job.source?.verified
                 ? `公开招聘邮箱投递（${r.job.applicationEmail}）`
                 : r.job.applicationType === "verified_email"
@@ -1066,7 +1083,7 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
       const result = await request("/api/applications/process", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: task.id }),
+        body: JSON.stringify({ id: task.id, confirmed: true }),
       });
       await reload();
       if (result?.ok === false)
@@ -1209,8 +1226,8 @@ function Applications({ state, reload, go }: { state: State; reload: any; go: (p
                   busy={taskBusy === t.id}
                 />
               )}
-              {t.applicationUrl && t.adapter === "manual" && !t.applicationUrl.includes("example.com") && (
-                <a href={t.applicationUrl} target="_blank" rel="noreferrer">
+              {t.adapter === "manual" && listingLink(t.applicationUrl) && (
+                <a href={listingLink(t.applicationUrl) ?? undefined} target="_blank" rel="noreferrer">
                   打开官方申请入口
                 </a>
               )}
@@ -1382,7 +1399,7 @@ function ImprovedResumeUpload({ go, reload }: { go: (path: string) => void; relo
   );
 }
 
-function ConnectionSettings({ state, go }: { state: State; go: any }) {
+function ConnectionSettings({ state, go, reload }: { state: State; go: any; reload: () => Promise<void> }) {
   const sender = state.emailSender || {};
   const catalog = state.catalog || {};
   const [logoutError, setLogoutError] = useState("");
@@ -1439,12 +1456,13 @@ function ConnectionSettings({ state, go }: { state: State; go: any }) {
       <div className="detail-group">
         <h2>当前简历</h2>
         <p>{state.resume?.fileName || "尚未上传"}</p>
+        <ResumeLibrary reloadState={reload}/>
         <button type="button" onClick={() => go("/onboarding/resume")}>
           {state.resume ? "上传新简历" : "上传简历"}
         </button>
         {state.resume && (
           <p className="muted">
-            新简历确认后会成为当前版本；已有投递记录不会被删除。
+            上传后请确认新简历，或在上方切回已确认的版本。已有投递仍使用原附件。
           </p>
         )}
       </div>

@@ -37,12 +37,12 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
   if (latest.consumedAt)
     return Response.json({ error: "本轮岗位已经完成确认，请刷新搜索下一批岗位" }, { status: 409 });
 
-  if (one(`SELECT m.id FROM match_runs m WHERE m.id=? AND m.preferenceId<>(
+  if (one(`SELECT m.id FROM match_runs m WHERE m.id=? AND m.preferenceId IS NOT (
     SELECT id FROM preferences WHERE userId=? ORDER BY updatedAt DESC,rowid DESC LIMIT 1)`, latest.id, user.id))
     return Response.json({ error: "求职偏好已更新，请重新匹配" }, { status: 409 });
 
   const results = all<any>(
-    `SELECT r.id,r.jobId,j.title,j.company,j.catalogSourceKey,s.url sourceUrl,j.applicationType,j.applicationEmail,j.applicationUrl,j.sourceEvidenceJson,s.verified sourceVerified
+    `SELECT r.id,r.jobId,j.title,j.company,j.city,j.workMode,j.description,j.catalogSourceKey,s.url sourceUrl,j.applicationType,j.applicationEmail,j.applicationUrl,j.sourceEvidenceJson,s.verified sourceVerified
      FROM match_results r
      JOIN jobs j ON j.id=r.jobId
      JOIN sources s ON s.id=j.sourceId
@@ -138,6 +138,7 @@ function createTasks(user: { id: string }, body: { confirmations: string[]; resu
 }
 
 export const PATCH = authenticated(async (req, user) => {
+  if (req.headers.has("authorization")) return Response.json({ error: "请在网页端管理发送任务" }, { status: 403 });
   let body: any;
   try {
     body = await req.json();

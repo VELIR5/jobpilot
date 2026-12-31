@@ -56,4 +56,4 @@ export const POST = authenticated(async (req, user) => {
     await unlink(filePath).catch(() => undefined);
     return Response.json({ error: "解析结果保存失败，请重试" }, { status: 500 });
   }
-});
+}, { customBody: true });

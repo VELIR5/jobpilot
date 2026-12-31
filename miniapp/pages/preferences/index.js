@@ -4,7 +4,7 @@ Page({
   async onLoad() {
     this.setData({ busy: true });
     try {
-      const { preference } = await request("/api/state");
+      const { preference } = await request("/api/state?view=preferences");
       if (preference) {
         const changes = {};
         for (const k of ["rawText", "city", "jobType", "industry", "workMode"]) changes[k] = preference[k] || "";

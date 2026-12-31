@@ -252,3 +252,23 @@ button:disabled { cursor: not-allowed; opacity: .58; transform: none; }
 }
 .jp-sharing { margin: 18px 0; padding: 16px; border-radius: 12px; background: var(--soft); }
 .jp-editor .jp-columns > label,.jp-editor .jp-columns > label>* { min-width: 0; }
+
+.jp-backups { background: #fff; border: 1px solid var(--line); margin-block: 0 18px; }
+.jp-backups button { display: inline-flex; align-items: center; gap: 8px; }
+.jp-backups p { color: var(--muted); overflow-wrap: anywhere; }
+.jp-resume-row { border-top: 1px solid var(--line); padding: 16px 0; margin-top: 12px; overflow-wrap: anywhere; }
+.jp-resume-row p { font-size: 14px; color: var(--muted); }
+.jp-resume-row .jp-stage { display: inline-flex; gap: 5px; align-items: center; }
+
+.jp-edit-fields { display: grid; gap: 16px; min-inline-size: 0; width: 100%; border: 0; padding: 0; margin: 0; }
+.jp-agenda-tools { margin: -10px 0 16px; }
+.jp-agenda .jp-list-row { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; }
+.jp-agenda .jp-list-row div { min-width: 0; overflow-wrap: anywhere; }
+.jp-agenda time { font-size: 14px; font-variant-numeric: tabular-nums; }
+.jp-agenda time.jp-overdue { padding: 3px 6px; border-radius: 6px; }
+@media(max-width: 580px) {
+  .jp-agenda .jp-list-row { grid-template-columns: 1fr auto; gap: 6px; }
+  .jp-agenda .jp-list-row div { grid-row: 2; grid-column: 1/-1; }
+  .jp-agenda time { justify-self: start; }
+  .jp-agenda-tools { gap: 2px; }
+}

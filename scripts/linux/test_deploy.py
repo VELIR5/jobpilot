@@ -1,4 +1,5 @@
 """Policy/recovery tests; no production, network, or service access."""
+from contextlib import closing
 import importlib.util
 import os
 from pathlib import Path
@@ -79,13 +80,13 @@ class DeploymentTests(unittest.TestCase):
         self.assertTrue(self.previous.is_dir())
 
     def test_consistent_sqlite_backup_contains_committed_wal_data(self):
-        with sqlite3.connect(self.data / "jobpilot.db") as database:
+        with closing(sqlite3.connect(self.data / "jobpilot.db")) as database:
             database.execute("PRAGMA journal_mode=WAL")
             database.execute("CREATE TABLE evidence(value TEXT)")
             database.execute("INSERT INTO evidence VALUES ('preserved')")
             database.commit()
             backup = deploy.sqlite_backup(B)
-        with sqlite3.connect(backup) as copied:
+        with closing(sqlite3.connect(backup)) as copied:
             self.assertEqual(copied.execute("SELECT value FROM evidence").fetchone(), ("preserved",))
         self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 

@@ -97,6 +97,7 @@ describe("processApplicationTask", () => {
       "2026-08-16T00:00:00.000Z",
       "task-1",
       "user-1",
+      "2026-08-16T00:00:00.000Z",
     );
     expect(mocks.run).toHaveBeenCalledWith(
       expect.stringContaining("providerReference=COALESCE"),
@@ -108,6 +109,7 @@ describe("processApplicationTask", () => {
       "2026-08-16T00:00:00.000Z",
       "task-1",
       "user-1",
+      "2026-08-16T00:00:00.000Z",
     );
   });
 

@@ -141,6 +141,11 @@ export function isCurrentCatalogItem(
 export function normalizeCatalogDate(value: unknown) {
   if (value === null || value === undefined || String(value).trim() === "") return null;
   const raw = String(value).trim();
+  if (/^\d{4}-\d\d-\d\d(?:T|\s|$)/.test(raw)) {
+    const calendarDay = raw.slice(0, 10);
+    const at = new Date(calendarDay + "T00:00:00Z");
+    if (!Number.isFinite(at.getTime()) || at.toISOString().slice(0, 10) !== calendarDay) return null;
+  }
   const parsed = /^(?:\d{10}|\d{13})$/.test(raw) ? Number(raw) * (raw.length === 10 ? 1000 : 1) : Date.parse(raw);
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
 }

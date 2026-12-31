@@ -4,7 +4,7 @@ import { acceptNotification } from "@/infrastructure/payments";
 export async function POST(request: Request) {
   const failure = () => new Response("failure", { status: 400 });
   try {
-    if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/x-www-form-urlencoded")) return failure();
+    if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/x-www-form-urlencoded") return failure();
     const data = await readLimited(request, 65536);
     if (!data) return failure();
     const fields: Record<string, string> = Object.create(null);

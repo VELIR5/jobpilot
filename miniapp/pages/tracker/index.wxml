@@ -4,6 +4,8 @@
     <text class="label">职位</text><input class="input" maxlength="240" data-key="title" bindinput="edit" value="{{current.title}}" />
     <text class="label">公司</text><input class="input" maxlength="240" data-key="company" bindinput="edit" value="{{current.company}}" />
     <text class="label">城市</text><input class="input" maxlength="120" data-key="city" bindinput="edit" value="{{current.city}}" />
+    <text class="label">薪资范围</text><input class="input" maxlength="100" data-key="salary" bindinput="edit" value="{{current.salary}}" />
+    <text class="label">职位链接</text><input class="input" maxlength="2000" data-key="url" bindinput="edit" value="{{current.url}}" />
     <text class="label">阶段</text><picker class="input" mode="selector" value="{{index}}" range="{{labels}}" bindchange="stage">{{labels[index]}} ▾</picker>
     <text class="label">下一步</text><input class="input" maxlength="240" data-key="nextAction" bindinput="edit" value="{{current.nextAction}}" />
     <text class="label">跟进日期</text><picker class="input" mode="date" data-key="dueDate" value="{{current.dueDate}}" bindchange="edit">{{current.dueDate || '选择日期'}} ▾</picker>
@@ -15,14 +17,19 @@
     <button disabled="{{busy}}" bindtap="close">返回看板</button>
   </view>
   <block wx:else>
-    <input class="input" type="text" placeholder="搜索职位、公司、阶段或下一步" value="{{keyword}}" bindinput="filter" />
+    <input class="input" type="text" placeholder="搜索职位、公司、城市、阶段或下一步" value="{{keyword}}" bindinput="filter" />
     <button class="primary" disabled="{{busy || loading}}" bindtap="open">添加职位</button>
     <text wx:if="{{loading}}">加载中…</text>
     <view wx:elif="{{error}}" class="card"><text class="error">{{error}}</text><button bindtap="load">重试</button></view>
     <view wx:elif="{{!items.length}}" class="card">暂无记录，可添加职位或从匹配详情收藏。</view>
     <view wx:for="{{items}}" wx:key="id" class="card" bindtap="open" data-id="{{item.id}}">
       <text class="tag">{{item.stage}}</text><text class="role">{{item.title}}</text>
-      <text>{{item.company}}</text><text wx:if="{{item.nextAction || item.dueDate}}" class="next">{{item.dueDate || ''}} {{item.nextAction}}</text>
+      <text>{{item.company}}{{item.city ? ' · ' + item.city : ''}}</text><text wx:if="{{item.nextAction || item.dueDate}}" class="next">{{item.dueDate || ''}} {{item.nextAction}}</text>
+    </view>
+    <view wx:if="{{!loading && !error && pages > 1}}" class="card">
+      <button wx:if="{{page > 1}}" disabled="{{busy}}" bindtap="previous">上一页</button>
+      <text class="muted">共 {{total}} 条 · 第 {{page}} / {{pages}} 页</text>
+      <button wx:if="{{page < pages}}" disabled="{{busy}}" bindtap="next">下一页</button>
     </view>
   </block>
 </view>

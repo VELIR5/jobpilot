@@ -5,12 +5,15 @@ const labels = {
 };
 
 Page({
-  data: { loading: true, confirming: false, error: "", success: "", tasks: [], chosen: [], resume: null },
+  data: { loading: true, confirming: false, error: "", success: "", tasks: [], chosen: [], resume: null, page: 1, hasMore: false },
   onShow() { if (!this.data.confirming) this.load(); },
-  async load() {
+  next() { if (!this.data.loading && this.data.hasMore) this.load(this.data.page + 1); },
+  previous() { if (!this.data.loading && this.data.page > 1) this.load(this.data.page - 1); },
+  async load(target) {
+    const page = typeof target === "number" ? target : 1;
     this.setData({ loading: true, error: "", chosen: [] });
     try {
-      const state = await request("/api/state?matchLimit=30");
+      const state = await request("/api/state?view=applications&matchLimit=30&page=" + page);
       const chosen = (state.run?.results || []).filter((item) => item.selected).map(({ confirmationId, job }) => ({
         confirmationId, company: job.company, title: job.title,
         channel: job.applicationType === "verified_email" && job.source.verified && job.applicationEmail
@@ -21,7 +24,7 @@ Page({
       const tasks = (state.tasks || []).map(({ id, jobTitle, company, status, errorSummary }) => ({
         id, jobTitle, company, status: labels[status] || status, errorSummary,
       }));
-      this.setData({ chosen, resume, tasks, loading: false });
+      this.setData({ chosen, resume, tasks, page, hasMore: !!state.hasMore, loading: false });
     } catch (error) {
       this.setData({ error: error.message, loading: false });
     }

@@ -1,3 +1,4 @@
+import { json } from "@/infrastructure/api";
 import { applicationChannel, services } from "@/domain/controls";
 import { confirmationId } from "@/application/confirmation";
 import { all, one } from "@/infrastructure/db";
@@ -31,7 +32,28 @@ function requestedMatchLimit(request: Request) {
 export async function GET(request: Request) {
   try {
     const user = await requireUser();
+    const params = new URL(request.url).searchParams;
+    const view = params.get("view");
+    const features = services();
     const matchLimit = requestedMatchLimit(request);
+    if (view === "preferences") return json({ preference: one(
+      "SELECT rawText,city,jobType,industry,workMode FROM preferences WHERE userId=? ORDER BY updatedAt DESC,rowid DESC LIMIT 1",
+      user.id) ?? null });
+    if (view === "home" || view === "overview") {
+      const resume = one<{ confirmed: number; fileName: string }>(
+        "SELECT confirmed,fileName FROM resumes WHERE userId=? ORDER BY updatedAt DESC,rowid DESC LIMIT 1", user.id);
+      const preference = one(
+        "SELECT substr(rawText,1,120) rawText FROM preferences WHERE userId=? ORDER BY updatedAt DESC,rowid DESC LIMIT 1", user.id);
+      const counts = one(
+        `SELECT COUNT(*) total, COUNT(*) FILTER (WHERE status IN ('WAITING','NEEDS_USER','FAILED')) waiting
+         FROM application_tasks WHERE userId=?`, user.id);
+      return json({
+        overview: true, user: { email: user.email }, services: features, tasks: [],
+        taskCount: counts?.total ?? 0, waitingCount: counts?.waiting ?? 0,
+        resume: resume ? { fileName: view === "overview" ? resume.fileName : undefined, confirmed: !!resume.confirmed } : null,
+        preference: view === "overview" ? preference ?? null : !!preference,
+      });
+    }
     const catalogCutoff = freshnessCutoff(new Date(), catalogSettings().staleAfterHours);
     const catalogNow = new Date().toISOString();
     const resume = one<any>(
@@ -40,16 +62,16 @@ export async function GET(request: Request) {
     );
     if (resume) {
       resume.confirmed = !!resume.confirmed;
-      resume.versions = all(
+      if (!["matches", "detail", "applications"].includes(view || "")) resume.versions = all(
         "SELECT * FROM resume_versions WHERE resumeId=? ORDER BY createdAt DESC, rowid DESC LIMIT 1",
         resume.id,
       );
     }
+    if (view === "resume") return json({ resume: resume ?? null, services: features });
     const preference = one<{ id: string }>(
       "SELECT * FROM preferences WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1",
       user.id,
     );
-    const features = services();
     const run = features.catalog ? one<any>(
       "SELECT * FROM match_runs WHERE userId=? ORDER BY createdAt DESC, rowid DESC LIMIT 1",
       user.id,
@@ -94,6 +116,37 @@ export async function GET(request: Request) {
               sourceVerifiedAt: r.sourceVerifiedAt || null,
             },
           }));
+    }
+    if (view === "detail") {
+      const result = run?.results.find((r: { id: string }) => r.id === params.get("id"));
+      return json({ run: { results: result ? [result] : [] } });
+    }
+    if (view === "matches" || view === "applications") {
+      const compact = run ? {
+        resumeVersionId: run.resumeVersionId,
+        results: run.results.map(({ id, selected, confirmationId, job }: any) => ({
+          id, selected, confirmationId, job: {
+            title: job.title, city: job.city, company: job.company, applicationEmail: job.applicationEmail,
+            applicationType: job.applicationType, source: { verified: job.source.verified },
+          },
+        })),
+      } : null;
+      if (view === "matches") {
+        const catalog = features.catalog ? getCatalogStatus() : null;
+        return json({ run: compact, catalog: catalog ? {
+          freshJobCount: catalog.freshJobCount, lastRefreshAt: catalog.lastRefreshAt,
+        } : null });
+      }
+      const page = Math.max(1, Math.min(1_000_000, Math.floor(Number(params.get("page")) || 1)));
+      const size = 30;
+      const tasks = all(
+        `SELECT t.id,t.status,t.errorSummary,COALESCE(t.reviewedTitle,j.title) jobTitle,
+         COALESCE(t.reviewedCompany,j.company) company
+         FROM application_tasks t JOIN jobs j ON j.id=t.jobId
+         WHERE t.userId=? ORDER BY t.updatedAt DESC,t.rowid DESC LIMIT ? OFFSET ?`,
+        user.id, size + 1, (page - 1) * size,
+      );
+      return json({ run: compact, resume: resume ?? null, tasks: tasks.slice(0, size), hasMore: tasks.length > size, page });
     }
     const histories = new Map<string, unknown[]>();
     for (const entry of all<{ taskId: string }>(

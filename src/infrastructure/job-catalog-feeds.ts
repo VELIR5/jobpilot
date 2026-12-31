@@ -1,4 +1,5 @@
-import { XMLParser } from "fast-xml-parser";
+import { visibleText } from "./markup";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { z } from "zod";
@@ -34,18 +35,7 @@ function textValue(value: unknown): string {
 }
 
 function stripMarkup(value: unknown) {
-  return textValue(value)
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;|&#160;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&quot;/gi, '"')
-    .replace(/\s+/g, " ")
-    .trim();
+  return visibleText(textValue(value));
 }
 
 function valueAt(value: unknown, path: string | undefined): unknown {
@@ -138,10 +128,10 @@ function ashbyItems(payload: unknown, config: CatalogFeedConfig): RawCatalogItem
 }
 
 function jsonItems(payload: unknown, config: CatalogFeedConfig) {
-  if (Array.isArray(payload)) return asArray(payload);
-  const object = payload as Record<string, unknown>;
-  const configured = valueAt(payload, config.itemsPath);
-  const items = configured ?? object.items ?? object.jobs ?? valueAt(payload, "data.items") ?? valueAt(payload, "data.jobs");
+  const object = payload as Record<string, unknown> | null;
+  const items = config.itemsPath ? valueAt(payload, config.itemsPath) :
+    Array.isArray(payload) ? payload : object?.items ?? object?.jobs ?? valueAt(payload, "data.items") ?? valueAt(payload, "data.jobs");
+  if (!Array.isArray(items)) throw new Error("岗位源缺少职位列表，请检查字段映射");
   return asArray(items);
 }
 
@@ -153,7 +143,7 @@ function genericItems(payload: unknown, config: CatalogFeedConfig): RawCatalogIt
     const description = stripMarkup(get("description"));
     const sourceUrl = firstText(get("sourceUrl"), get("applicationUrl"));
     return {
-      externalId: firstText(get("id"), sourceUrl),
+      externalId: firstText(get("id")) || null,
       title: firstText(get("title")),
       company: firstText(get("company"), config.company),
       city: firstText(get("city"), config.city),
@@ -186,6 +176,7 @@ function xmlLink(value: unknown): string {
 }
 
 function rssItems(xml: string, config: CatalogFeedConfig): RawCatalogItem[] {
+  if (XMLValidator.validate(xml) !== true) throw new Error("岗位源 XML 格式无效");
   const parser = new XMLParser({
     ignoreAttributes: false,
     processEntities: false,
@@ -196,12 +187,13 @@ function rssItems(xml: string, config: CatalogFeedConfig): RawCatalogItem[] {
   const channel = rss?.channel as Record<string, unknown> | undefined;
   const items = asArray(channel?.item);
   const feed = payload.feed as Record<string, unknown> | undefined;
+  if (!channel && !feed) throw new Error("岗位源未返回 RSS 或 Atom 内容");
   const entries = asArray(feed?.entry);
   return [...items, ...entries].map((item) => {
     const description = firstText(item.description, item.summary, item.content);
     const link = xmlLink(item.link) || firstText(item.guid, item.id);
     return {
-      externalId: firstText(item.guid, item.id, link),
+      externalId: firstText(item.guid, item.id) || null,
       title: firstText(item.title),
       company: firstText(item.company, config.company),
       city: firstText(item.city, config.city),
@@ -240,6 +232,9 @@ export function parseFeedPayload(config: CatalogFeedConfig, body: string): RawCa
   } catch {
     throw new Error("岗位源返回的 JSON 无效");
   }
+  if ((config.kind === "greenhouse" || config.kind === "ashby") && !Array.isArray(valueAt(payload, "jobs")))
+    throw new Error("岗位源缺少职位列表");
+  if (config.kind === "lever" && !Array.isArray(payload)) throw new Error("Lever 职位格式无效");
   if (config.kind === "greenhouse") return greenhouseItems(payload, config);
   if (config.kind === "ashby") return ashbyItems(payload, config);
   if (config.kind === "lever") return leverItems(payload, config);

@@ -4,7 +4,7 @@ import { take, throttled } from "@/infrastructure/limits";
 import { access, AGREEMENT, operator } from "@/infrastructure/plans";
 import { checkout, reconcile } from "@/infrastructure/payments";
 
-export const GET = authenticated((_req, user) => json({
+export const GET = authenticated((request, user) => request.headers.has("authorization") ? problem("请在网页端查看订单", 403) : json({
   ...access(user.id), operator: operator(),
   orders: all("SELECT id,amountFen,status,createdAt,paidAt,validUntil FROM orders WHERE userId=? ORDER BY createdAt DESC LIMIT 20", user.id),
 }));

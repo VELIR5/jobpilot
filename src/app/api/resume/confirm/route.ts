@@ -5,6 +5,7 @@ import { authenticated } from "@/infrastructure/api";
 const field = z.string().trim().max(256).optional();
 const schema = z.object({
   resumeId: z.string().min(1).max(128),
+  versionId: z.string().uuid(),
   parsed: z.object({
     name: field, email: field, phone: field, city: field, education: field, school: field, major: field,
     graduationYear: z.number().int().min(1900).max(2200).optional(),
@@ -20,9 +21,16 @@ export const POST = authenticated(async (req, user) => {
   const { resumeId, parsed } = input.data;
   const missing = Object.entries(parsed).filter(([, v]) => !v || (Array.isArray(v) && !v.length)).map(([k]) => k);
   return transaction(() => {
-    const latest = one<{ id: string }>("SELECT id FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);
-    if (latest?.id !== resumeId)
+    const latest = one<{ id: string; currentVersionId: string | null }>(
+      "SELECT id,currentVersionId FROM resumes WHERE userId=? ORDER BY updatedAt DESC, rowid DESC LIMIT 1", user.id);
+    const version = one<{ id: string; parsedJson: string }>(
+      "SELECT id,parsedJson FROM resume_versions WHERE resumeId=? ORDER BY createdAt DESC,rowid DESC LIMIT 1", resumeId);
+    if (latest?.id !== resumeId || !version)
       return Response.json({ error: "当前简历已变化，请刷新后重新核对" }, { status: 409 });
+    if (latest.currentVersionId && version.id === latest.currentVersionId && version.parsedJson === JSON.stringify(parsed))
+      return Response.json({ ok: true, versionId: version.id, unchanged: true });
+    if (version.id !== input.data.versionId)
+      return Response.json({ error: "简历已在其他页面修改，请刷新后重新核对" }, { status: 409 });
     const versionId = id();
     const timestamp = now();
     run("INSERT INTO resume_versions VALUES(?,?,?,?,?,?)", versionId, resumeId, JSON.stringify(parsed), JSON.stringify(missing), "user_confirmed", timestamp);

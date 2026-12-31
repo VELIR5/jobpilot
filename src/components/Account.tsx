@@ -15,7 +15,8 @@ const time = (ms: number) => new Date(ms).toLocaleString("zh-CN", { hour12: fals
 export function Billing() {
   const { data, reload, error } = useResource<Bill>("/api/billing");
   const [busy, setBusy] = useState(false);
-  const [agree, setAgree] = useState(false);
+  const [agreedPrice, setAgreedPrice] = useState<number | null>(null);
+  const agree = !!data?.price && agreedPrice === data.price;
   const [notice, setNotice] = useState("");
   const returned = typeof window !== "undefined" && new URLSearchParams(location.search).get("payment") === "return";
   useEffect(() => {
@@ -52,7 +53,7 @@ export function Billing() {
       {data.price && !data.paid ? <div className="jp-box">
         <strong>JobPilot Pro · {money(data.price)} / 30 天</strong>
         <p>逐项对照简历、准备面试问题、打印清单。一次性购买，不自动续费。由 {data.operator.name} 提供。</p>
-        <label className="jp-consent"><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)}/>
+        <label className="jp-consent"><input type="checkbox" checked={agree} onChange={e => setAgreedPrice(e.target.checked ? data.price : null)}/>
           <span>确认金额和期限，已阅读<a href="/terms" target="_blank">服务与退款条款</a></span></label>
         <button className="jp-btn" disabled={!agree || busy} onClick={buy}>{busy ? "正在打开支付宝…" : "前往支付宝支付 " + money(data.price)}</button>
       </div> : null}
